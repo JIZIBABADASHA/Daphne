@@ -1435,3 +1435,29 @@ TEST_CASE("Player: a DSD file's position reaches its end, not counting the silen
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }
+
+// A change that reopens the device while paused: what is queued is dropped and it goes on from where it is heard. It
+// used to drain first: the paused device never played the queue out, the wait ran out, and the position moved on by
+// what had been queued (that stretch was skipped).
+TEST_CASE("Player: a reopen while paused keeps the position", "[player]") {
+    Rig r;
+    r.dev->speed = 4.0;
+    r.sources["a"] = int24_noise(44100, 2, 4 * 44100, 7);
+    Settings s;
+    REQUIRE(r.start("a", s));
+    sleep_s(0.2);
+    r.player->pause(true);
+    sleep_s(0.15);
+    const int64_t p1 = r.player->position();
+    s.output.rate = "2x";   // a new rate: the device is reopened
+    r.player->apply(s, OutputChoice{});
+    sleep_s(2.5);   // (the old drain waited up to 2 s for a paused device)
+    const int64_t p2 = r.player->position();
+    UNSCOPED_INFO("paused at frame " << p1 << ", after the reopen " << p2);
+    CHECK(p1 > 0);
+    CHECK(std::llabs(p2 - p1) < 441);   // 10 ms
+    r.player->pause(false);
+    r.finish();
+    CHECK(r.ended);
+    CHECK(r.dev->opens.size() == 2);
+}
