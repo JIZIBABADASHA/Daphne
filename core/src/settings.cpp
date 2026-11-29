@@ -69,7 +69,7 @@ public:
         if (it == o.end()) return;
         if (!it->is_number()) return error(join(path, key), "must be a number");
         const double v = it->get<double>();
-        if (v < lo || v > hi) return error(join(path, key), range_msg(lo, hi));
+        if (!(v >= lo && v <= hi)) return error(join(path, key), range_msg(lo, hi));   // NaN too
         out = v;
     }
 
@@ -133,7 +133,7 @@ public:
         }
         if (!it->is_number()) return error(join(path, key), "must be \"auto\" or a number");
         const double v = it->get<double>();
-        if (v < lo || v > hi) return error(join(path, key), range_msg(lo, hi));
+        if (!(v >= lo && v <= hi)) return error(join(path, key), range_msg(lo, hi));   // NaN too
         out = v;
     }
 
@@ -272,7 +272,7 @@ LoadResult settings_from_string(const std::string& text) {
     json j;
     try {
         j = json::parse(text);
-    } catch (const json::parse_error& e) {
+    } catch (const json::exception& e) {   // a syntax error, or a number past double's range (1e400: out_of_range)
         LoadResult res;
         res.diagnostics.push_back({Diagnostic::Level::Error, "", std::string("JSON parse error: ") + e.what()});
         return res;

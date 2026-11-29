@@ -115,6 +115,10 @@ struct Player::Impl {
     bool was_paused = false;           // the last pause request seen (service_transport: a live source resumed)
     std::atomic<double> meter_l{0.0}, meter_r{0.0};
     bool end_queued = false;           // the stream end (DSD silence) is queued
+    // What the position does not count (heard_out / heard_input): the silence queued after the last music (queue_end;
+    // device frames), and the start of the device session (the DSD silence queued before the music plays there)
+    int64_t end_pad = 0;
+    int64_t session_in = 0;            // stream input frame the device session started at
     std::atomic<bool> device_fail{false};
     std::atomic<bool> internal_fail{false};   // start() failed by an exception (abort_run)
     int run_osr = 0;                   // dsd core: the DSD multiple the device runs
@@ -154,7 +158,9 @@ struct Player::Impl {
     // a faded frame on an integer device: TPDF re-quantization (FadeQuantizer)
     void requantize(double* frame) { fq.requantize(frame, rep.device, dch, dsdenc != nullptr); }
     // Stream input frame being heard (Timeline::heard_input).
-    int64_t heard_input() const { return tl.heard_input(heard_out(), dsdf ? 0 : cur ? cur->content_delay() : 0, ratio); }
+    int64_t heard_input() const {
+        return std::max(session_in, tl.heard_input(heard_out(), dsdf ? 0 : cur ? cur->content_delay() : 0, ratio));
+    }
     // (the chain's tail at the end of the stream runs past the last frame: held there)
     int64_t heard_position() const {
         const int64_t p = std::max<int64_t>(0, heard_input() - tl.track_origin_in);
