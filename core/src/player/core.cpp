@@ -82,7 +82,7 @@ void Player::Impl::kick_cache_trim() {
 }
 
 int64_t Player::Impl::heard_out() const {
-    int64_t q = io.queued_frames();
+    int64_t q = std::max<int64_t>(0, io.queued_frames() - end_pad);   // the silence after the end is not music
     if (rep.device.rate > 0 && crate != rep.device.frame_rate()) q = q * crate / rep.device.frame_rate();   // DoP frames -> chain frames
     return tl.abs_out - q;
 }
@@ -155,6 +155,8 @@ bool Player::Impl::do_seek(double sec) {
     if (dsdf) {
         dsdf->seek(from);
         tl.abs_out = from;
+        session_in = from;
+        end_pad = 0;
     } else {
         dec->seek(from);
         in_total = from;
@@ -172,6 +174,8 @@ bool Player::Impl::do_seek(double sec) {
         }
         cur->reset();
         tl.abs_out = from * ratio;
+        session_in = from;
+        end_pad = 0;
         skip_out = cur->content_delay();
     }
     tl.h_base = 0;

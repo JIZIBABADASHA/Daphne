@@ -34,6 +34,9 @@ bool Player::Impl::restart(const Settings& ns, const OutputChoice& no, bool drai
     check_switch();
     if (tl.cross_pending()) drain = false;   // the queue holds the next track at another rate: not played out
     int64_t from = dsdf ? heard_position() : std::max<int64_t>(0, heard_input());   // PCM: stream timeline
+    // paused: what is queued is dropped and nothing plays out (draining would skip it and play a faded chunk while
+    // paused): it goes on from where it is heard
+    if (io.dev && io.dev->paused()) drain = false;
     io.drop_if_paused();
     queue.drop();   // built for the old settings / device
     if (io.dev && !io.eof && !io.dev->failed() && drain) {
