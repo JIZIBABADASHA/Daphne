@@ -1408,3 +1408,30 @@ TEST_CASE("Player: a converted DSD track's end comes out before a gapless next t
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }
+
+// The position of a DSD file sent directly does not count the DSD silence queued after the music (queue_end: 0.1 s,
+// and 0.2 s more for DoP) as music still to come: it reaches the track's end before the device has played that
+// silence out (it stood about 0.1 s short of the end, and a reopen there resumed early).
+TEST_CASE("Player: a DSD file's position reaches its end, not counting the silence after it", "[player][dsd]") {
+    Rig r;
+    r.dev->speed = 1.0;   // in real time: the position is read while the end silence plays out
+    const int64_t bytes = 2822400 / 8 / 2;   // 0.5 s per channel
+    const auto path = write_dsf("daphne_player_end_pos.dsf", bytes);
+    Settings s;
+    s.output.dsd_lead_in_ms = 20;
+    REQUIRE(r.start(platform::path_to_utf8(path), s));
+    double top = 0.0;
+    const auto t0 = std::chrono::steady_clock::now();
+    while (!r.ended && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5)) {
+        top = std::max(top, r.player->position_seconds());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    r.finish();
+    CHECK(r.ended);
+    UNSCOPED_INFO("the position reached " << top << " s of 0.5 s");
+    CHECK(top > 0.49);
+    CHECK(top <= 0.5 + 1e-9);
+    r.player.reset();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
