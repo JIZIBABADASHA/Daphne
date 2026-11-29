@@ -50,6 +50,7 @@
     "設計濾波器時用的 CPU 執行緒。設計時聲音斷續的話請調低。": ["设计滤波器时使用的 CPU 线程。设计时声音断续的话请调低。", "CPU threads used to design filters. Lower it if the sound stutters during a design.", "フィルターの設計に使う CPU スレッド数です。設計中に音が途切れる場合は下げてください。"],
     "升頻": ["升频", "Upsampling", "アップサンプリング"],
     "播放 YouTube Music 時不升頻。": ["播放 YouTube Music 时不升频。", "No upsampling while YouTube Music plays.", "YouTube Music の再生中はアップサンプリングしません。"],
+    "如果要使用 DSD 檔案進行升頻，需要先在「DSD 播放方式」選擇「PCM」。": ["如果要使用 DSD 文件进行升频，需要先在「DSD 播放方式」选择「PCM」。", "To upsample DSD files, first set \"DSD playback\" to \"PCM\".", "DSD ファイルをアップサンプリングするには、先に「DSD 再生方式」で「PCM」を選んでください。"],
     "關閉": ["关闭", "Off", "オフ"],
     "PCM 升頻": ["PCM 升频", "PCM upsampling", "PCM アップサンプリング"],
     "轉成 DSD": ["转成 DSD", "Convert to DSD", "DSD に変換"],
@@ -260,8 +261,9 @@
         if (!!s.live !== live) { clearInterval(liveTimer); rerender(); }
       }).catch(() => {});
     }, 2000);
-    // no group title and no description: the field is 升頻 itself (YouTube Music: why it is greyed out)
-    g.field(T('升頻'), live ? T('播放 YouTube Music 時不升頻。') : null,
+    // no group title: the field is 升頻 itself. Its line: YouTube Music, why it is greyed out; otherwise that a DSD file is
+    // upsampled only when MIKU's DSD 播放方式 turns it into PCM (sent as DSD, it goes to the DAC as it is)
+    g.field(T('升頻'), live ? T('播放 YouTube Music 時不升頻。') : T('如果要使用 DSD 檔案進行升頻，需要先在「DSD 播放方式」選擇「PCM」。'),
       choice(ui, [['off', T('關閉')], ['pcm', T('PCM 升頻')], ['dsd', T('轉成 DSD')]], cur, v => set({ upsampler: v }).then(rerender)));
     if (cur === 'pcm') {
       g.field(T('目標取樣率'), TARGET_TEXT[target],
