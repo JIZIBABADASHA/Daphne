@@ -44,6 +44,9 @@ public sealed partial class DaphneEngine : IAudioEngine
     long _epoch, _loadSeq;
     readonly object _nativeLock = new();
     Task _stopping = Task.CompletedTask, _loading = Task.CompletedTask, _applying = Task.CompletedTask;
+    // The calls made on the caller's thread (pause, seek, the meter, the next track, the state): MIKU makes them while
+    // a core switch disposes this engine on another thread. Dispose frees the player only when none is left in it.
+    int _direct;
 
     Track _track, _next;
     Track _wanted;   // the track the last LoadAsync asked for (ReconfigureAsync loads it again), with its seek and play
@@ -252,7 +255,10 @@ public sealed partial class DaphneEngine : IAudioEngine
 
     void RefreshReport()
     {
-        var st = DaphneNative.State(_p);
+        if (!EnterDirect()) return;
+        string st;
+        try { st = DaphneNative.State(_p); }
+        finally { LeaveDirect(); }
         if (st == null) return;
         using var doc = JsonDocument.Parse(st);
         _report = doc.RootElement.GetProperty("report").Clone();
@@ -312,7 +318,7 @@ public sealed partial class DaphneEngine : IAudioEngine
             string err = null;
             Task<int> load;
             lock (_nativeLock)
-                _loading = load = Task.Run(() => Replaced(mine, epoch) ? DaphneNative.ErrCancelled : DaphneNative.Load(_p, path, json, seek, play, out err));
+                _loading = load = Task.Run(() => Replaced(mine, epoch) || _disposed ? DaphneNative.ErrCancelled : DaphneNative.Load(_p, path, json, seek, play, out err));
             int r = await load;
             if (epoch != Interlocked.Read(ref _epoch))
             {
@@ -347,8 +353,9 @@ public sealed partial class DaphneEngine : IAudioEngine
         var enter = _gate.WaitAsync();
         while (!enter.IsCompleted && !_disposed)
         {
-            var p = _p;
-            if (mine == Interlocked.Read(ref _loadSeq) && p != IntPtr.Zero) DaphneNative.dc_cancel(p);
+            if (mine == Interlocked.Read(ref _loadSeq) && EnterDirect())
+                try { DaphneNative.dc_cancel(_p); }
+                finally { LeaveDirect(); }
             await Task.WhenAny(enter, Task.Delay(50));
         }
         await enter;
@@ -454,8 +461,17 @@ public sealed partial class DaphneEngine : IAudioEngine
     /// <summary>Gapless: tell the core what follows (it continues without a gap when the format matches).</summary>
     void QueueNext()
     {
+        // MIKU is asked for the next track first, outside the count: PeekNext takes the player's lock and may check a CD
+        // or a remote track, and Dispose should wait only for the calls into the core
+        var n = _loaded && _s.Gapless && _track?.IsLive != true ? PeekNext?.Invoke() : null;
+        if (!EnterDirect()) return;
+        try { QueueNextIn(n); }
+        finally { LeaveDirect(); }
+    }
+
+    void QueueNextIn(Track n)
+    {
         if (!_loaded || !_s.Gapless || _track?.IsLive == true) { DaphneNative.dc_set_next(_p, null); return; }   // a live stream has no end
-        var n = PeekNext?.Invoke();
         if (n == null || n.IsLive || n.Codec == "CD" || string.IsNullOrEmpty(n.Path)) { _next = null; DaphneNative.dc_set_next(_p, null); return; }
         _next = n;
         // its own ReplayGain goes with it: in track mode a gapless album gets each track's gain at the boundary
@@ -464,7 +480,9 @@ public sealed partial class DaphneEngine : IAudioEngine
 
     public void Pause()
     {
-        if (_loaded) DaphneNative.dc_pause(_p, 1);
+        if (_loaded && EnterDirect())
+            try { DaphneNative.dc_pause(_p, 1); }
+            finally { LeaveDirect(); }
         _playing = false;
         _pausedAt = Position;
         Changed?.Invoke();
@@ -472,7 +490,13 @@ public sealed partial class DaphneEngine : IAudioEngine
 
     public void Resume()
     {
-        if (_loaded) { DaphneNative.dc_pause(_p, 0); _playing = true; Changed?.Invoke(); return; }
+        if (_loaded)
+        {
+            if (!EnterDirect()) return;   // Dispose has begun: nothing resumed, so the state stays as it is
+            try { DaphneNative.dc_pause(_p, 0); }
+            finally { LeaveDirect(); }
+            _playing = true; Changed?.Invoke(); return;
+        }
         var t = _track;
         if (t != null) _ = LoadAsync(t, _pausedAt, true);
     }
@@ -481,14 +505,19 @@ public sealed partial class DaphneEngine : IAudioEngine
     {
         if (_track?.IsLive == true) return Task.CompletedTask;   // YouTube Music seeks in its own page
         if (!_loaded) { _pausedAt = pos; return Task.CompletedTask; }
-        DaphneNative.dc_seek(_p, pos);
+        if (!EnterDirect()) return Task.CompletedTask;
+        try { DaphneNative.dc_seek(_p, pos); }
+        finally { LeaveDirect(); }
         _position = pos;
         Changed?.Invoke();
         return Task.CompletedTask;
     }
 
-    /// <summary>dc_stop in the background (never on MIKU's thread); a load in progress is cancelled by it.</summary>
-    Task StopNative()
+    /// <summary>
+    /// dc_stop in the background (never on MIKU's thread); a load in progress is cancelled by it. Once disposing, only
+    /// Dispose's own stop (last) runs: a later one (a load that ended after it) would run on the player being freed.
+    /// </summary>
+    Task StopNative(bool last = false)
     {
         var p = _p;
         lock (_nativeLock)
@@ -497,7 +526,7 @@ public sealed partial class DaphneEngine : IAudioEngine
             _stopping = Task.Run(async () =>
             {
                 await before;
-                try { if (p != IntPtr.Zero) DaphneNative.dc_stop(p); }
+                try { if (p != IntPtr.Zero && (last || !_disposed)) DaphneNative.dc_stop(p); }
                 catch (Exception ex) { Log.Error("daphne stop", ex); }
             });
             return _stopping;
@@ -625,8 +654,10 @@ public sealed partial class DaphneEngine : IAudioEngine
 
     public (double l, double r, long clips, long underruns) Meter()
     {
-        if (!_loaded) return (0, 0, 0, 0);
-        DaphneNative.dc_meter(_p, out double l, out double r);
+        if (!_loaded || !EnterDirect()) return (0, 0, 0, 0);
+        double l, r;
+        try { DaphneNative.dc_meter(_p, out l, out r); }
+        finally { LeaveDirect(); }
         long u = _report.ValueKind == JsonValueKind.Object ? _report.GetProperty("underruns").GetInt64() : 0;
         long c = _report.ValueKind == JsonValueKind.Object ? _report.GetProperty("clipped").GetInt64() : 0;
         return (l, r, c, u);
@@ -679,7 +710,7 @@ public sealed partial class DaphneEngine : IAudioEngine
         bool sentDirect = isDsd && filter.StartsWith("none (DSD file sent directly)");
         bool dsdFile = sentDirect;
         // DSP: what changes the sound (MIKU's EQ, crossfeed); the volume and ReplayGain have their own rows
-        var dsp = chain.Where(x => x is "eq" or "crossfeed").Select(x => x == "eq" ? "EQ" : "Crossfeed").ToList();
+        var dsp = chain.Where(x => x is "eq" or "crossfeed" or "channel").Select(x => x switch { "eq" => "EQ", "crossfeed" => "Crossfeed", _ => "聲道" }).ToList();
         double rg = SettingsMap.ReplayGainDb(_s, t);
         string format = nativeDsd ? "DSD 原生" : FormatText(devType, dev.GetProperty("bits").GetInt32(), dev.GetProperty("container").GetInt32());
         string volumeMode = dsdFile && _s.VolumeMode == "digital" ? (_caps != null && _caps.HardwareVolume ? "hardware" : "none") : _s.VolumeMode;
@@ -709,8 +740,6 @@ public sealed partial class DaphneEngine : IAudioEngine
         };
         // warnings under the card
         var notes = new List<string>();
-        if (_s.Dsp != null && _s.Dsp.Enabled && (Math.Abs(_s.Dsp.Balance) > 0.001 || _s.Dsp.Invert))
-            notes.Add("Daphne 內核沒有平衡 / 反相，這兩項設定不會作用。");
         if (resFrom > 0)
             notes.Add($"DAC 不支援 {Khz(resFrom)} kHz，這首改以 {Khz(src.GetProperty("rate").GetInt32())} kHz 播放（Daphne 重新取樣，非 bit-perfect）。");
         if (viaMixer)
@@ -744,27 +773,59 @@ public sealed partial class DaphneEngine : IAudioEngine
         if (_loaded) _signal = BuildSignal();
     }
 
+    /// <summary>
+    /// A direct call may enter the player: not once Dispose has begun (it waits for those in it before dc_destroy).
+    /// The count goes up (Interlocked: a full fence) before _disposed is read, and Dispose sets _disposed before a full
+    /// fence (Interlocked.MemoryBarrier) and only then reads the count: a call either sees _disposed or is counted.
+    /// </summary>
+    bool EnterDirect()
+    {
+        Interlocked.Increment(ref _direct);
+        if (!_disposed && _p != IntPtr.Zero) return true;
+        Interlocked.Decrement(ref _direct);
+        return false;
+    }
+
+    void LeaveDirect() => Interlocked.Decrement(ref _direct);
+
     public void Dispose()
     {
         _disposed = true;
+        // pairs with EnterDirect's Interlocked.Increment: a direct call either sees _disposed or is counted. Its own line:
+        // not left to the _epoch increment below, which a later change could move or drop
+        Interlocked.MemoryBarrier();
         Interlocked.Increment(ref _epoch);
-        var stop = StopNative();   // cancels a load in progress
+        var stop = StopNative(last: true);   // cancels a load in progress
         RestoreHardwareVolume();
         _hwDevice?.Dispose();
         _hwDevice = null;
-        // dc_destroy only when no call is left on the player (the poll thread, a load, a stop, a settings change):
-        // freeing it under one would use freed memory. A driver that hangs keeps a call in it: then the player is left
-        // as it is (the process is ending) rather than freed under that call.
-        bool idle = false;
+        // dc_destroy only when no call is left on the player (the poll thread, a load, a stop, a settings change, a
+        // direct call): freeing it under one would use freed memory. A driver that hangs keeps a call in it: then the
+        // player is left as it is rather than freed under that call. At exit nothing is lost; on a core switch MIKU goes
+        // on and that small handle stays until it quits. The device is let go either way once our dc_stop has returned
+        // (it ends the core's player, which holds the device); only a dc_stop stuck in its driver keeps it.
+        // One deadline for the three waits (7 s, as before the direct calls were waited for), each of them checked, so
+        // the log says which one was still running.
+        bool idle = false, pollDone = false, tasksDone = false, directDone = false;
         try
         {
-            bool pollDone = _poll == null || _poll.Join(2000);
+            long deadline = Environment.TickCount64 + 7000;
+            int Left() => (int)Math.Max(0, deadline - Environment.TickCount64);
+            pollDone = _poll == null || _poll.Join(Left());
             Task[] calls;
             lock (_nativeLock) calls = new[] { stop, _loading, _applying };
-            idle = pollDone && Task.WaitAll(calls, 5000);
+            tasksDone = Task.WaitAll(calls, Left());
+            directDone = SpinWait.SpinUntil(() => Volatile.Read(ref _direct) == 0, Left());
+            idle = pollDone && tasksDone && directDone;
         }
         catch (Exception ex) { Log.Error("daphne dispose", ex); }
-        if (!idle) { Log.Info("[daphne] a call is still in the core at exit (a driver not letting go): the player is not freed"); return; }
+        if (!idle)
+        {
+            Log.Info($"[daphne] a call is still in the core (a driver not letting go): the player is not freed " +
+                     $"(poll {(pollDone ? "done" : "running")}, load / stop / settings {(tasksDone ? "done" : "running")}, " +
+                     $"direct calls left {Volatile.Read(ref _direct)})");
+            return;
+        }
         if (_p != IntPtr.Zero) { DaphneNative.dc_destroy(_p); _p = IntPtr.Zero; }
     }
 }

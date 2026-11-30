@@ -1,4 +1,4 @@
-# Release build + unit tests on Windows (MSVC), Linux (GCC) and macOS (Apple Silicon, Clang), N25.
+# Release build + unit tests on Windows (MSVC), Linux (GCC) and macOS (Apple Silicon, Clang; macos-15: GitHub retired the macos-14 image), N25.
 # Warnings are errors here (DAPHNE_WARNINGS_AS_ERRORS: /W4 on MSVC, -Wall -Wextra elsewhere). One Linux job
 # builds with the system's FFmpeg (pkg-config), so the FFmpeg decoder is compiled and tested outside
 # Windows too; the others build as on a machine without FFmpeg or the ASIO SDK. The player tests run on a
@@ -8,8 +8,22 @@ name: build
 on:
   push:
     branches: [main, cross-platform-plan]
+    paths-ignore:
+      - 'doc/**'
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - 'doc/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
+
+# A newer push to the same pull request cancels its run still going (its result no longer matters);
+# every push to main runs to the end. A change to the documentation only (doc/, *.md) builds nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -20,7 +34,7 @@ jobs:
           - { name: windows, os: windows-latest }
           - { name: linux, os: ubuntu-latest }
           - { name: linux-ffmpeg, os: ubuntu-latest, ffmpeg: true }
-          - { name: macos, os: macos-14 }
+          - { name: macos, os: macos-15 }
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     steps:

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <random>
@@ -17,6 +18,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "daphne/engine/dsd_file.h"
 #include "daphne/engine/file_bytes.h"
 #include "daphne/engine/live_source.h"
 #include "daphne/engine/player.h"
@@ -831,6 +833,41 @@ TEST_CASE("Player: the dsd core sends PCM as DoP", "[player][dsd]") {
     r.dump("dsd_core");
 }
 
+uint8_t reverse_bits(uint8_t x) {
+    uint8_t r = 0;
+    for (int i = 0; i < 8; ++i) r = static_cast<uint8_t>(r | (((x >> i) & 1) << (7 - i)));
+    return r;
+}
+
+// A DSF file (stereo) of these DSD bytes (MSB first, as the player sends them; DSF stores each byte LSB first)
+std::filesystem::path write_dsf_bytes(const std::string& name, const std::vector<uint8_t>& l, const std::vector<uint8_t>& r, int dsd_rate) {
+    auto le = [](std::vector<uint8_t>& v, uint64_t x, int n) {
+        for (int k = 0; k < n; ++k) v.push_back(static_cast<uint8_t>(x >> (8 * k)));
+    };
+    const int ch = 2, block = 4096;
+    const auto bytes = static_cast<int64_t>(std::min(l.size(), r.size()));
+    const int64_t blocks = (bytes + block - 1) / block;
+    const uint64_t data = static_cast<uint64_t>(blocks) * block * ch;
+    std::vector<uint8_t> f;
+    f.insert(f.end(), {'D', 'S', 'D', ' '});
+    le(f, 28, 8), le(f, 28 + 52 + 12 + data, 8), le(f, 0, 8);
+    f.insert(f.end(), {'f', 'm', 't', ' '});
+    le(f, 52, 8), le(f, 1, 4), le(f, 0, 4), le(f, 2, 4), le(f, ch, 4), le(f, static_cast<uint64_t>(dsd_rate), 4), le(f, 1, 4);
+    le(f, static_cast<uint64_t>(bytes) * 8, 8), le(f, block, 4), le(f, 0, 4);
+    f.insert(f.end(), {'d', 'a', 't', 'a'});
+    le(f, 12 + data, 8);
+    for (int64_t b = 0; b < blocks; ++b)
+        for (int c = 0; c < ch; ++c)
+            for (int i = 0; i < block; ++i) {
+                const int64_t k = b * block + i;
+                const auto& v = c == 0 ? l : r;
+                f.push_back(k < bytes ? reverse_bits(v[static_cast<size_t>(k)]) : 0x69);
+            }
+    const auto p = test::temp_path(name);
+    std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(f.data()), static_cast<std::streamsize>(f.size()));
+    return p;
+}
+
 TEST_CASE("Player: the output's caps decide the DSD path, not its API", "[player][dsd]") {
     SECTION("an output that takes DSD gets the DSF file as is") {
         Rig r;
@@ -1493,4 +1530,130 @@ TEST_CASE("Player: the dsd core falls back when the device has no DoP rate", "[p
         CHECK_FALSE(r.saw("output fallback"));
         CHECK_FALSE(no_dop(r.dev->take()));
     }
+}
+
+// The DSD -> PCM converter is a causal filter: its output frame f once stood for the file's content 119 frames earlier
+// (DSD64, 0.68 ms), so a converted file's last 0.68 ms never came out and a gapless join lost it. It now takes
+// the whole frames of its delay out: frame f is the file's frame f (a fraction of a frame is left).
+TEST_CASE("DSD to PCM: frame f is the file's frame f, and the end comes out", "[dsd]") {
+    const int64_t bytes = 40000;
+    std::vector<uint8_t> l(static_cast<size_t>(bytes));
+    for (int64_t k = 0; k < bytes; ++k) l[static_cast<size_t>(k)] = k < 20000 || k >= bytes - 100 ? 0x00 : 0xFF;   // -, +, - (last 50 frames)
+    const auto path = write_dsf_bytes("daphne_dsd_pcm_align.dsf", l, l, 2822400);
+    auto d = daphne::make_dsd_pcm_decoder(0, 24);
+    std::string e;
+    REQUIRE(d->open(path, &e));
+    std::vector<double> buf(static_cast<size_t>(bytes)), y;
+    for (int n; (n = d->read(buf.data(), 4096)) > 0;)
+        for (int i = 0; i < n; ++i) y.push_back(buf[2 * static_cast<size_t>(i)]);
+    CHECK(static_cast<int64_t>(y.size()) == d->info().frames);   // as long as the file
+    // the step up at byte 20000 = frame 10000: its zero crossing there
+    double up = -1;
+    for (size_t i = 5000; i < y.size(); ++i)
+        if (y[i - 1] < 0.0 && y[i] >= 0.0) {
+            up = static_cast<double>(i - 1) + y[i - 1] / (y[i - 1] - y[i]);
+            break;
+        }
+    UNSCOPED_INFO("the step up comes out at frame " << up << " (frame 10000 in the file)");
+    CHECK(std::abs(up - 10000.0) < 1.0);
+    // the step down in the last 50 frames is there (it used to be cut with the filter's delay)
+    CHECK(y[y.size() - 20] < -1.0);
+    d.reset();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+// A converted DSD track followed gaplessly by a PCM track: the DSD track's last frames are heard before the next one.
+TEST_CASE("Player: a converted DSD track's end comes out before a gapless next track", "[player][dsd]") {
+    const int64_t bytes = 2822400 / 8 * 3 / 2;   // 1.5 s: the next track's chain is built ahead meanwhile
+    std::vector<uint8_t> l(static_cast<size_t>(bytes));
+    for (int64_t k = 0; k < bytes; ++k) l[static_cast<size_t>(k)] = k < bytes - 100 ? 0xFF : 0x00;   // +, then - (last 50 frames)
+    const auto path = write_dsf_bytes("daphne_dsd_gapless_end.dsf", l, l, 2822400);
+    Rig r;
+    use_float_device(*r.dev);
+    r.dev->speed = 1.0;   // (the next track is set while this one plays)
+    r.sources["next"] = sine(176400, 1000.0, 0.3, 0.0);   // silence at the converted rate
+    Settings s;
+    s.output.dsd = daphne::DsdMode::Pcm;
+    s.output.dsd_pcm_limiter = false;
+    s.output.rate = "176400";
+    REQUIRE(r.start(platform::path_to_utf8(path), s));
+    r.player->set_next("next");
+    r.finish();
+    CHECK(r.ended);
+    CHECK(r.saw("gapless"));
+    const auto b = r.dev->take();
+    std::vector<float> y(b.size() / 4);
+    std::memcpy(y.data(), b.data(), y.size() * 4);
+    // the last frame of the positive stretch, then the negative end, then the next track's silence
+    size_t last_pos = 0;
+    for (size_t i = 0; i < y.size(); i += 2)
+        if (y[i] > 1.0f) last_pos = i / 2;
+    size_t neg = 0;
+    for (size_t i = last_pos + 1; i < y.size() / 2 && i < last_pos + 200; ++i) neg += y[2 * i] < -1.0f;
+    UNSCOPED_INFO("frames below -1 after the positive stretch: " << neg);
+    CHECK(neg >= 30);
+    r.player.reset();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+// The position of a DSD file sent directly does not count the DSD silence queued after the music (queue_end: 0.1 s,
+// and 0.2 s more for DoP) as music still to come. It did: once that silence was queued (at the start, for a file
+// shorter than the ring) the position stayed behind what was heard by its length, and a reopen resumed early.
+TEST_CASE("Player: a DSD file's position does not count the silence queued after it", "[player][dsd]") {
+    Rig r;
+    r.dev->speed = 1.0;   // in real time: the position is compared with the time played
+    const int64_t bytes = 2822400 / 8;   // 1 s per channel (the whole file and its end silence fit in the ring)
+    const auto path = write_dsf("daphne_player_end_pos.dsf", bytes);
+    Settings s;
+    s.output.dsd_lead_in_ms = 20;
+    REQUIRE(r.start(platform::path_to_utf8(path), s));
+    // from the first position past 0.1 s to the first past 0.6 s: as much time passes as music (the device plays in
+    // real time); the lag at 0.6 s against the time since the start tells how far behind the position is
+    const auto t0 = std::chrono::steady_clock::now();
+    double lag = -1.0;
+    while (!r.ended && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5)) {
+        const double p = r.player->position_seconds();
+        if (p >= 0.6) {
+            lag = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() - p;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    r.finish();
+    CHECK(r.ended);
+    // with the fix about the 20 ms lead-in (0.02 s measured), without it 0.3 s more (the DoP end silence, 0.32 s measured)
+    UNSCOPED_INFO("the position stayed " << lag << " s behind the time played");
+    CHECK(lag >= 0.0);
+    CHECK(lag < 0.15);
+    r.player.reset();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+// A change that reopens the device while paused: what is queued is dropped and it goes on from where it is heard. It
+// used to drain first: the paused device never played the queue out, the wait ran out, and the position moved on by
+// what had been queued (that stretch was skipped).
+TEST_CASE("Player: a reopen while paused keeps the position", "[player]") {
+    Rig r;
+    r.dev->speed = 4.0;
+    r.sources["a"] = int24_noise(44100, 2, 4 * 44100, 7);
+    Settings s;
+    REQUIRE(r.start("a", s));
+    sleep_s(0.2);
+    r.player->pause(true);
+    sleep_s(0.15);
+    const int64_t p1 = r.player->position();
+    s.output.rate = "2x";   // a new rate: the device is reopened
+    r.player->apply(s, OutputChoice{});
+    sleep_s(2.5);   // (the old drain waited up to 2 s for a paused device)
+    const int64_t p2 = r.player->position();
+    UNSCOPED_INFO("paused at frame " << p1 << ", after the reopen " << p2);
+    CHECK(p1 > 0);
+    CHECK(std::llabs(p2 - p1) < 441);   // 10 ms
+    r.player->pause(false);
+    r.finish();
+    CHECK(r.ended);
+    CHECK(r.dev->opens.size() == 2);
 }

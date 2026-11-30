@@ -6,6 +6,7 @@ endif()
 
 add_executable(daphne_tests
     test_capi.cpp
+    test_channel.cpp
     test_chain.cpp
     test_decoders.cpp
     test_dsd_file.cpp

@@ -9,8 +9,22 @@ name: sanitizers
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'doc/**'
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - 'doc/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
+
+# A newer push to the same pull request cancels its run still going (its result no longer matters);
+# every push to main runs to the end. A change to the documentation only (doc/, *.md) builds nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CC: clang

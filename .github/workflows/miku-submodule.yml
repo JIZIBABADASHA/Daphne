@@ -75,11 +75,13 @@ jobs:
           git push -q -f fork "HEAD:refs/heads/$BRANCH"
 
           HEAD_REF="${FORK%%/*}:$BRANCH"
-          PR=$(gh pr list -R "$UPSTREAM" --head "$BRANCH" --state open --json number,headRepositoryOwner \
-            --jq ".[] | select(.headRepositoryOwner.login == \"${FORK%%/*}\") | .number" | head -1)
+          # The REST API, not gh pr list / edit / create (GraphQL): reading a PR's owner there needs the read:org
+          # scope, which the token (public_repo) does not have. Only the first run, with no PR open yet, got through;
+          # every later one pushed the branch and then failed before the PR's title and description were updated.
+          PR=$(gh api "repos/$UPSTREAM/pulls?state=open&head=$HEAD_REF" --jq '.[0].number // empty')
           if [ -n "$PR" ]; then
-            gh pr edit "$PR" -R "$UPSTREAM" --title "$TITLE" --body "$BODY"
+            gh api -X PATCH "repos/$UPSTREAM/pulls/$PR" -f title="$TITLE" -f body="$BODY" --jq .html_url
             echo "Updated PR #$PR"
           else
-            gh pr create -R "$UPSTREAM" --base main --head "$HEAD_REF" --title "$TITLE" --body "$BODY"
+            gh api -X POST "repos/$UPSTREAM/pulls" -f base=main -f head="$HEAD_REF" -f title="$TITLE" -f body="$BODY" --jq .html_url
           fi

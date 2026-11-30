@@ -162,13 +162,30 @@ public sealed partial class DaphneEngine
                 $"交叉量：{d.Crossfeed.Feed.ToString("0.0", CultureInfo.InvariantCulture)} dB（直接音比交叉音大的幅度）") with { pin = new[] { To(Pcm(F64, rateNow)) } });
         if (chain.Contains("eq") && d != null)
         {
-            var on = d.Bands.Where(b => b.On).ToList();
+            var on = d.EqOn ? d.Bands.Where(b => b.On).ToList() : new List<EqBand>();
             var lines = new List<string> { "前級：" + (d.AutoPreamp ? "自動" : Db(Math.Min(0, d.PreampDb))) };
             lines.AddRange(on.Select(b => b.Type is "LP" or "HP"
                 ? $"{BandName(b.Type)} {Hz(b.Fc)} · Q {b.Q.ToString("0.##", CultureInfo.InvariantCulture)}"
                 : $"{BandName(b.Type)} {Hz(b.Fc)} · {Db(b.Gain)} · Q {b.Q.ToString("0.##", CultureInfo.InvariantCulture)}"));
-            proc.Add(Row("EQ", $"{on.Count} 段" + (string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray())
+            if (d.LoudnessOn && d.Loudness > 0)
+                lines.Add($"響度補償：低架 100 Hz {Db(8 * d.Loudness / 100)} · 高架 10 kHz {Db(4 * d.Loudness / 100)}");
+            proc.Add(Row("EQ", (d.EqOn ? $"{on.Count} 段" : "響度補償") + (!d.EqOn || string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray())
                 with { pin = new[] { To(Pcm(F64, rateNow)) } });
+        }
+        if (chain.Contains("channel") && d != null)
+        {
+            var parts = new List<string>();
+            var lines = new List<string>();
+            string F1(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+            if (d.Mono) { parts.Add("單聲道"); lines.Add("單聲道：(L + R) / 2，送到左右兩邊"); }
+            else if (Math.Abs(d.Width - 100) > 0.5) { parts.Add($"寬度 {Math.Round(d.Width)}%"); lines.Add($"立體聲寬度：{Math.Round(d.Width)}%（中央 / 兩側）"); }
+            if (d.Swap) { parts.Add("左右互換"); lines.Add("左右互換：左右聲道對調"); }
+            if (Math.Abs(d.Balance) > 0.001) { parts.Add("平衡"); lines.Add($"平衡：{(d.Balance > 0 ? "偏右" : "偏左")} {Math.Round(Math.Abs(d.Balance) * 100)}%"); }
+            if (d.Invert) { parts.Add("反相"); lines.Add("反相：左右聲道極性反轉"); }
+            if (d.DelayL > 0.01 || d.DelayR > 0.01) { parts.Add("延遲"); lines.Add($"聲道延遲：左 {F1(d.DelayL)} ms · 右 {F1(d.DelayR)} ms"); }
+            if (d.Limiter) { parts.Add("限制器"); lines.Add("限制器：峰值超過 −1 dBFS 時柔和壓下，不硬削波"); }
+            lines.Add("調整時平滑過渡");
+            proc.Add(Row("聲道", parts.Count > 0 ? string.Join(" · ", parts) : "聲道", true, lines.ToArray()) with { pin = new[] { To(Pcm(F64, rateNow)) } });
         }
         if (chain.Contains("resampler"))
         {

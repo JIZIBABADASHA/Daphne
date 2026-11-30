@@ -16,6 +16,8 @@
 //                "bands": [ { "type": "PK" | "LS" | "HS" | "HP" | "HP24" | "LP" | "LP24" | "NOTCH" | "AP" | "BP",
 //                             "f": Hz, "q": 0.01 .. 100, "gain_db": -30 .. 30, "on": true } ] },
 //   "crossfeed": { "enabled": false, "fc": 100 .. 3000, "amount": 0 .. 1 },
+//   "channel": { "width": 0 .. 2, "mono": false, "swap": false, "balance": -1 .. 1, "invert": false,
+//                "delay_l_ms": 0 .. 20, "delay_r_ms": 0 .. 20, "limiter": false },
 //   "volume":  { "mode": "digital" | "fixed", "db": -120 .. 0 },
 //   "headroom_db": -24 .. 24,
 //   "dsd_modulator": { "order": 5 | 8, "osr": 64 | 128 | 256 | 512 | 1024 },
@@ -122,6 +124,18 @@ struct CrossfeedSettings {
     double amount = 0.22;        // 0 .. 1
 };
 
+// After the EQ: width (0 = mono, 1 = as is, 2 = twice as wide), swap, balance, polarity, a delay per
+// channel and a -1 dBFS peak limiter (dsp/channel.h).
+struct ChannelSettings {
+    double width = 1.0;
+    bool mono = false;
+    bool swap = false;
+    double balance = 0.0;
+    bool invert = false;
+    double delay_l_ms = 0.0, delay_r_ms = 0.0;
+    bool limiter = false;
+};
+
 struct VolumeSettings {
     VolumeMode mode = VolumeMode::Fixed;
     double db = 0.0;
@@ -145,6 +159,7 @@ struct Settings {
     FilterSettings filter;
     EqSettings eq;
     CrossfeedSettings crossfeed;
+    ChannelSettings channel;
     VolumeSettings volume;
     double headroom_db = 0.0;    // per-track gain (ReplayGain) before the processing chain
     ModulatorSettings modulator;

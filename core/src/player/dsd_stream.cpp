@@ -31,6 +31,7 @@ void Player::Impl::queue_end() {
     dsd_bytes.clear();
     dsdenc->idle(rep.device.frame_rate() / 10, dsd_bytes);
     if (dsdenc->dop()) dsd_bytes.resize(dsd_bytes.size() + static_cast<size_t>(rep.device.frame_rate()) / 5 * io.block, 0);
+    end_pad = static_cast<int64_t>(dsd_bytes.size()) / std::max(1, io.block);
     if (io.bytes.size() < dsd_bytes.size()) io.bytes.resize(dsd_bytes.size());
     std::copy(dsd_bytes.begin(), dsd_bytes.end(), io.bytes.begin());
     io.pend = dsd_bytes.size();
@@ -132,6 +133,8 @@ bool Player::Impl::open_dsd(int64_t from, std::string* error) {
         io.block = rep.device.block_align();
         dsdf->seek(from);
         tl.abs_out = from;
+        session_in = from;
+        end_pad = 0;
         io.eof = false;
         io.pend = io.pend_off = 0;
         io.ring = std::make_unique<ByteRing>(io.ring_bytes(rep.device.frame_rate()));
