@@ -121,10 +121,33 @@ function build(host, s, o, t) {
     const q = type === 'LS' || type === 'HS' ? shelfSlope(+b.q || 0.707, +b.gain || 0) : +b.q || 0.707;
     bands.push({ type, f: +b.fc || 1000, q: clamp(q, 0.05, 30), gain_db: +b.gain || 0, on: b.on !== false });
   };
-  if (dsp && d.eqOn) for (const b of d.bands || []) band(b);
+  // MIKU's pro stage: bands on one channel or mid / side, the linear-phase EQ (MIKU's types and Q: the stage designs
+  // them as MIKU does), the impulse response and the three-band compressor
+  const chOf = b => (['L', 'R', 'M', 'S'].includes(b.ch) ? b.ch : 'LR');
+  const live = b => b.on !== false && (['LP', 'LPQ', 'HP', 'HPQ'].includes(String(b.type || 'PK').toUpperCase()) || Math.abs(+b.gain || 0) >= 1e-6);
+  const proType = t => ({ LS: 'LSC', HS: 'HSC', LPQ: 'LP', HPQ: 'HP' })[String(t || 'PK').toUpperCase()] || (['LSC', 'HSC', 'LP', 'HP'].includes(String(t).toUpperCase()) ? String(t).toUpperCase() : 'PK');
+  const proBand = b => ({ type: proType(b.type), f: clamp(+b.fc || 1000, 1, 100000), q: clamp(+b.q || 0.707, 0.05, 40), gain_db: clamp(+b.gain || 0, -30, 30) });
+  const linear = dsp && !!d.linPhase, lin = [], chBands = [];
+  const lrBand = b => (linear ? (live(b) && lin.push(proBand(b))) : band(b));
+  if (dsp && d.eqOn)
+    for (const b of d.bands || []) {
+      if (chOf(b) === 'LR') lrBand(b);
+      else if (live(b)) chBands.push({ ...proBand(b), ch: chOf(b) });
+    }
   // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
   const ls = clamp(Number.isFinite(+d.loudness) ? +d.loudness : 50, 0, 100) / 100;
-  if (dsp && d.loudnessOn && ls > 0) { band({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }); band({ type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 }); }
+  if (dsp && d.loudnessOn && ls > 0) { lrBand({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }); lrBand({ type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 }); }
+  const conv = d.conv || {}, comp = d.comp || {}, cb = Array.isArray(comp.bands) ? comp.bands : [];
+  j.pro = {
+    bands: chBands, linear: lin,
+    ir: { path: dsp && conv.on && conv.path ? String(conv.path) : '', gain_db: clamp(+conv.gainDb || 0, -24, 12) },
+    comp: {
+      enabled: dsp && !!comp.on, lo: clamp(+comp.lo || 200, 40, 2000), hi: clamp(+comp.hi || 4000, 500, 16000),
+      attack_ms: clamp(+comp.attack || 10, 0.1, 200), release_ms: clamp(+comp.release || 150, 5, 2000),
+      bands: [0, 1, 2].map(i => ({ thr_db: clamp(Number.isFinite(+(cb[i] || {}).thr) ? +cb[i].thr : -20, -60, 0), ratio: clamp(+(cb[i] || {}).ratio || 2, 1, 20), makeup_db: clamp(+(cb[i] || {}).gain || 0, -12, 12) })),
+    },
+    auto_preamp: d.autoPreamp !== false,
+  };
   j.eq = { enabled: dsp && bands.length > 0, bands, preamp_db: dsp && !d.autoPreamp ? Math.min(0, +d.preampDb || 0) : 'auto' };
   // MIKU's crossfeed feed (direct vs crossfed level in dB) → the mix amount k: k / (1 - k) = 10^(-feed / 20)
   const cf = d.crossfeed || {};

@@ -23,7 +23,7 @@ bool eq_on(const EqSettings& e) {
 
 // gain, crossfeed, EQ and the channel stage pass samples through unchanged with these settings
 bool level_stages_identity(const Settings& s) {
-    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !channel_on(s.channel);
+    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !pro_on(s.pro) && !channel_on(s.channel);
 }
 
 // The modulator's input limiter: ceiling 0.85 x the loop's maximum stable input (after the gain);
@@ -45,6 +45,7 @@ std::string DspChain::structure_key(const Settings& s) {
     k.eq = {};
     k.crossfeed = {};
     k.channel = {};
+    k.pro = {};
     k.volume = {};
     k.headroom_db = 0.0;
     k.design = {};
@@ -75,7 +76,7 @@ void DspChain::add(std::string name, std::unique_ptr<dsp::Block> b, int& frames,
 
 bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat& dev, int chunk, std::string* error) {
     st_.clear();
-    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, chan_ = nullptr, quant_ = nullptr;
+    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, pro_ = nullptr, chan_ = nullptr, quant_ = nullptr;
     clips_taken_ = 0;
     src_ = src;
     dev_ = dev;
@@ -116,6 +117,11 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     peq_ = peq.get();
     eq_rate_ = rate;
     add("eq", std::move(peq), frames, rate, ch);
+    // MIKU's pro stage: bands on one channel or mid / side, convolution / linear-phase EQ, compressor
+    auto pro = std::make_unique<dsp::Pro>(rate);
+    configure_pro(*pro, s.pro);
+    pro_ = pro.get();
+    add("pro", std::move(pro), frames, rate, ch);
     // width / swap / balance / polarity / delay / limiter (stereo; a pass-through otherwise)
     auto chan = std::make_unique<dsp::Channel>();
     configure_channel(*chan, s.channel);
@@ -130,7 +136,7 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     // the stages other than gain / crossfeed / EQ / channel pass samples through
     pre_transparent_ = std::all_of(st_.begin(), st_.end(), [&](const Stage& x) {
         const dsp::Block* b = x.block.get();
-        return b == gain_ || b == xf_ || b == peq_ || b == chan_ || b->is_identity();
+        return b == gain_ || b == xf_ || b == peq_ || b == pro_ || b == chan_ || b->is_identity();
     });
 
     // 5. DSD file converted to PCM (+6 dB): peaks above the SACD reference are limited, not clipped
@@ -162,6 +168,7 @@ bool DspChain::update(const Settings& s) {
     gain_->set_db(gain_db(s));
     configure_crossfeed(*xf_, s.crossfeed);
     peq_->set_params(make_peq_params(s.eq, eq_rate_));
+    configure_pro(*pro_, s.pro);
     configure_channel(*chan_, s.channel);
     return true;
 }

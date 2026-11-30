@@ -16,6 +16,13 @@
 //                "bands": [ { "type": "PK" | "LS" | "HS" | "HP" | "HP24" | "LP" | "LP24" | "NOTCH" | "AP" | "BP",
 //                             "f": Hz, "q": 0.01 .. 100, "gain_db": -30 .. 30, "on": true } ] },
 //   "crossfeed": { "enabled": false, "fc": 100 .. 3000, "amount": 0 .. 1 },
+//   "pro":     { "bands": [ { "type": "PK" | "LSC" | "HSC" | "LP" | "HP", "f": Hz, "q": 0.05 .. 40,
+//                             "gain_db": -30 .. 30, "ch": "L" | "R" | "M" | "S" } ],
+//                "linear": [ the same, without "ch": both channels as the linear-phase FIR ],
+//                "ir": { "path": "", "gain_db": -24 .. 12 },
+//                "comp": { "enabled": false, "lo": 40 .. 2000, "hi": 500 .. 16000, "attack_ms": 0.1 .. 200,
+//                          "release_ms": 5 .. 2000, "bands": [ { "thr_db": -60 .. 0, "ratio": 1 .. 20, "makeup_db": -12 .. 12 } x3 ] },
+//                "auto_preamp": true },
 //   "channel": { "width": 0 .. 2, "mono": false, "swap": false, "balance": -1 .. 1, "invert": false,
 //                "delay_l_ms": 0 .. 20, "delay_r_ms": 0 .. 20, "limiter": false },
 //   "volume":  { "mode": "digital" | "fixed", "db": -120 .. 0 },
@@ -136,6 +143,27 @@ struct ChannelSettings {
     bool limiter = false;
 };
 
+// MIKU's pro stage after the EQ (dsp/pro.h): bands on one channel or on mid / side, the linear-phase
+// EQ and / or an impulse response, and a three-band compressor. Off when everything is empty.
+struct ProBandSettings {
+    std::string type = "PK";     // PK | LSC | HSC | LP | HP (Q for the shelves too, as MIKU)
+    double f = 1000.0;
+    double q = 0.7071;
+    double gain_db = 0.0;
+    std::string ch = "L";        // L | R | M | S
+};
+
+struct ProSettings {
+    std::vector<ProBandSettings> bands;
+    std::vector<ProBandSettings> linear;
+    std::string ir_path;
+    double ir_gain_db = 0.0;
+    bool comp = false;
+    double comp_lo = 200.0, comp_hi = 4000.0, comp_attack_ms = 10.0, comp_release_ms = 150.0;
+    double comp_thr_db[3] = {-20, -20, -20}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
+    bool auto_preamp = true;
+};
+
 struct VolumeSettings {
     VolumeMode mode = VolumeMode::Fixed;
     double db = 0.0;
@@ -159,6 +187,7 @@ struct Settings {
     FilterSettings filter;
     EqSettings eq;
     CrossfeedSettings crossfeed;
+    ProSettings pro;
     ChannelSettings channel;
     VolumeSettings volume;
     double headroom_db = 0.0;    // per-track gain (ReplayGain) before the processing chain

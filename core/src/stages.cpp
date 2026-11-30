@@ -34,6 +34,24 @@ void configure_channel(dsp::Channel& c, const ChannelSettings& s) {
     c.set_params(p);
 }
 
+void configure_pro(dsp::Pro& p, const ProSettings& s) {
+    dsp::ProParams q;
+    auto band = [](const ProBandSettings& b) {
+        dsp::ProBand x;
+        x.type = b.type, x.freq = b.f, x.gain_db = b.gain_db, x.q = b.q, x.ch = b.ch.empty() ? 'L' : b.ch[0];
+        return x;
+    };
+    for (const auto& b : s.bands) q.bands.push_back(band(b));
+    for (const auto& b : s.linear) q.linear.push_back(band(b));
+    q.ir_path = s.ir_path, q.ir_gain_db = s.ir_gain_db;
+    q.comp = s.comp, q.comp_lo = s.comp_lo, q.comp_hi = s.comp_hi, q.comp_attack_ms = s.comp_attack_ms, q.comp_release_ms = s.comp_release_ms;
+    for (int i = 0; i < 3; ++i) q.comp_bands[i][0] = s.comp_thr_db[i], q.comp_bands[i][1] = s.comp_ratio[i], q.comp_bands[i][2] = s.comp_makeup_db[i];
+    q.auto_preamp = s.auto_preamp;
+    p.set_params(q);
+}
+
+bool pro_on(const ProSettings& s) { return !s.bands.empty() || !s.linear.empty() || !s.ir_path.empty() || s.comp; }
+
 bool channel_on(const ChannelSettings& s) {
     dsp::ChannelParams p;
     p.width = s.width, p.mono = s.mono, p.swap = s.swap, p.balance = s.balance, p.invert = s.invert;

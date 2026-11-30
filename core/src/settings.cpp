@@ -187,6 +187,80 @@ void read_filter(Reader& r, const json& o, FilterSettings& s) {
     r.boolean(o, "double_double", p, s.double_double);
 }
 
+void read_pro_bands(Reader& r, const json& o, const char* key, std::vector<ProBandSettings>& out, bool ch) {
+    auto it = o.find(key);
+    if (it == o.end()) return;
+    const std::string p = std::string("pro.") + key;
+    if (!it->is_array()) return r.error(p, "must be an array");
+    out.clear();
+    for (size_t i = 0; i < it->size(); ++i) {
+        const std::string bp = p + "[" + std::to_string(i) + "]";
+        const json& b = (*it)[i];
+        if (!b.is_object()) {
+            r.error(bp, "must be an object");
+            continue;
+        }
+        if (ch) r.check_keys(b, bp, {"type", "f", "q", "gain_db", "ch"});
+        else r.check_keys(b, bp, {"type", "f", "q", "gain_db"});
+        ProBandSettings x;
+        r.string(b, "type", bp, x.type);
+        if (x.type != "PK" && x.type != "LSC" && x.type != "HSC" && x.type != "LP" && x.type != "HP") {
+            r.error(bp + ".type", "must be one of \"PK\" \"LSC\" \"HSC\" \"LP\" \"HP\"");
+            continue;
+        }
+        r.number(b, "f", bp, x.f, 1.0, 100000.0);
+        r.number(b, "q", bp, x.q, 0.05, 40.0);
+        r.number(b, "gain_db", bp, x.gain_db, -30.0, 30.0);
+        if (ch) {
+            r.string(b, "ch", bp, x.ch);
+            if (x.ch != "L" && x.ch != "R" && x.ch != "M" && x.ch != "S") {
+                r.error(bp + ".ch", "must be one of \"L\" \"R\" \"M\" \"S\"");
+                continue;
+            }
+        }
+        out.push_back(x);
+    }
+}
+
+void read_pro(Reader& r, const json& o, ProSettings& s) {
+    const std::string p = "pro";
+    r.check_keys(o, p, {"bands", "linear", "ir", "comp", "auto_preamp"});
+    read_pro_bands(r, o, "bands", s.bands, true);
+    read_pro_bands(r, o, "linear", s.linear, false);
+    r.boolean(o, "auto_preamp", p, s.auto_preamp);
+    if (auto* ir = r.object(o, "ir", p)) {
+        r.check_keys(*ir, "pro.ir", {"path", "gain_db"});
+        r.string(*ir, "path", "pro.ir", s.ir_path);
+        r.number(*ir, "gain_db", "pro.ir", s.ir_gain_db, -24.0, 12.0);
+    }
+    if (auto* c = r.object(o, "comp", p)) {
+        const std::string cp = "pro.comp";
+        r.check_keys(*c, cp, {"enabled", "lo", "hi", "attack_ms", "release_ms", "bands"});
+        r.boolean(*c, "enabled", cp, s.comp);
+        r.number(*c, "lo", cp, s.comp_lo, 40.0, 2000.0);
+        r.number(*c, "hi", cp, s.comp_hi, 500.0, 16000.0);
+        r.number(*c, "attack_ms", cp, s.comp_attack_ms, 0.1, 200.0);
+        r.number(*c, "release_ms", cp, s.comp_release_ms, 5.0, 2000.0);
+        auto it = c->find("bands");
+        if (it != c->end()) {
+            if (!it->is_array() || it->size() != 3) r.error(cp + ".bands", "must be an array of 3");
+            else
+                for (size_t i = 0; i < 3; ++i) {
+                    const std::string bp = cp + ".bands[" + std::to_string(i) + "]";
+                    const json& b = (*it)[i];
+                    if (!b.is_object()) {
+                        r.error(bp, "must be an object");
+                        continue;
+                    }
+                    r.check_keys(b, bp, {"thr_db", "ratio", "makeup_db"});
+                    r.number(b, "thr_db", bp, s.comp_thr_db[i], -60.0, 0.0);
+                    r.number(b, "ratio", bp, s.comp_ratio[i], 1.0, 20.0);
+                    r.number(b, "makeup_db", bp, s.comp_makeup_db[i], -12.0, 12.0);
+                }
+        }
+    }
+}
+
 void read_eq(Reader& r, const json& o, EqSettings& s) {
     const std::string p = "eq";
     r.check_keys(o, p, {"enabled", "preamp_db", "bands"});
@@ -231,7 +305,7 @@ LoadResult settings_from_json(const json& j) {
         return res;
     }
     Settings& s = res.settings;
-    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "channel", "volume", "headroom_db", "dsd_modulator",
+    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "pro", "channel", "volume", "headroom_db", "dsd_modulator",
                          "design"});
     int version = kSettingsVersion;
     r.integer(j, "version", "", version, 1, 1000);
@@ -249,6 +323,7 @@ LoadResult settings_from_json(const json& j) {
         r.number(*o, "fc", "crossfeed", s.crossfeed.fc, 100.0, 3000.0);
         r.number(*o, "amount", "crossfeed", s.crossfeed.amount, 0.0, 1.0);
     }
+    if (auto* o = r.object(j, "pro", "")) read_pro(r, *o, s.pro);
     if (auto* o = r.object(j, "channel", "")) {
         r.check_keys(*o, "channel", {"width", "mono", "swap", "balance", "invert", "delay_l_ms", "delay_r_ms", "limiter"});
         r.number(*o, "width", "channel", s.channel.width, 0.0, 2.0);
@@ -291,6 +366,28 @@ LoadResult settings_from_string(const std::string& text) {
     return settings_from_json(j);
 }
 
+namespace {
+json pro_json(const ProSettings& p) {
+    auto bands = [](const std::vector<ProBandSettings>& v, bool ch) {
+        json a = json::array();
+        for (const auto& b : v) {
+            json x = {{"type", b.type}, {"f", b.f}, {"q", b.q}, {"gain_db", b.gain_db}};
+            if (ch) x["ch"] = b.ch;
+            a.push_back(x);
+        }
+        return a;
+    };
+    json cb = json::array();
+    for (int i = 0; i < 3; ++i) cb.push_back({{"thr_db", p.comp_thr_db[i]}, {"ratio", p.comp_ratio[i]}, {"makeup_db", p.comp_makeup_db[i]}});
+    return {{"bands", bands(p.bands, true)},
+            {"linear", bands(p.linear, false)},
+            {"ir", {{"path", p.ir_path}, {"gain_db", p.ir_gain_db}}},
+            {"comp",
+             {{"enabled", p.comp}, {"lo", p.comp_lo}, {"hi", p.comp_hi}, {"attack_ms", p.comp_attack_ms}, {"release_ms", p.comp_release_ms}, {"bands", cb}}},
+            {"auto_preamp", p.auto_preamp}};
+}
+}  // namespace
+
 json settings_to_json(const Settings& s) {
     json bands = json::array();
     for (const auto& b : s.eq.bands)
@@ -316,6 +413,7 @@ json settings_to_json(const Settings& s) {
           {"double_double", s.filter.double_double}}},
         {"eq", {{"enabled", s.eq.enabled}, {"preamp_db", auto_or(s.eq.preamp_db)}, {"bands", bands}}},
         {"crossfeed", {{"enabled", s.crossfeed.enabled}, {"fc", s.crossfeed.fc}, {"amount", s.crossfeed.amount}}},
+        {"pro", pro_json(s.pro)},
         {"channel",
          {{"width", s.channel.width},
           {"mono", s.channel.mono},

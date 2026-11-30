@@ -710,7 +710,7 @@ public sealed partial class DaphneEngine : IAudioEngine
         bool sentDirect = isDsd && filter.StartsWith("none (DSD file sent directly)");
         bool dsdFile = sentDirect;
         // DSP: what changes the sound (MIKU's EQ, crossfeed); the volume and ReplayGain have their own rows
-        var dsp = chain.Where(x => x is "eq" or "crossfeed" or "channel").Select(x => x switch { "eq" => "EQ", "crossfeed" => "Crossfeed", _ => "聲道" }).ToList();
+        var dsp = chain.Where(x => x is "eq" or "crossfeed" or "pro" or "channel").Select(x => x switch { "eq" => "EQ", "crossfeed" => "Crossfeed", "pro" => "專業 DSP", _ => "聲道" }).ToList();
         double rg = SettingsMap.ReplayGainDb(_s, t);
         string format = nativeDsd ? "DSD 原生" : FormatText(devType, dev.GetProperty("bits").GetInt32(), dev.GetProperty("container").GetInt32());
         string volumeMode = dsdFile && _s.VolumeMode == "digital" ? (_caps != null && _caps.HardwareVolume ? "hardware" : "none") : _s.VolumeMode;

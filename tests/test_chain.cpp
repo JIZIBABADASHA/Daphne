@@ -73,6 +73,12 @@ TEST_CASE("Chain: stage order and which stages appear", "[chain]") {
     Settings c;
     c.channel.swap = true;
     CHECK(stages(c, source(44100, 2, 16), device(44100, 2, SampleType::Int32, 32)) == std::vector<std::string>{"channel", "quantizer"});
+    // MIKU's pro stage between the EQ and the channel tools
+    Settings pr;
+    pr.pro.comp = true;
+    pr.channel.swap = true;
+    CHECK(stages(pr, source(44100, 2, 16), device(44100, 2, SampleType::Int32, 32)) ==
+          std::vector<std::string>{"pro", "channel", "quantizer"});
     // apodizing at the source rate: the resampler runs at 1x
     Settings a;
     a.filter.apodize = true;

@@ -124,6 +124,16 @@ function buildPath(ctx) {
     }
     proc.push({ ...row('EQ', (d.eqOn ? `${on.length} 段` : '響度補償') + (d.eqOn && d.presetName ? ' · ' + d.presetName : ''), true, ...lines), pin: [to(pcm(F64, rateNow))] });
   }
+  if (chain.includes('pro')) {
+    const parts = [], lines = [];
+    const chName = { L: '左', R: '右', M: '中央', S: '兩側' };
+    const chBands = d.eqOn ? (d.bands || []).filter(b => b.on !== false && chName[b.ch]) : [];
+    if (chBands.length) { parts.push(`聲道 EQ ${chBands.length} 段`); for (const b of chBands) lines.push(`${chName[b.ch]}：${bandName(String(b.type || 'PK').toUpperCase())} ${hz(+b.fc)} · ${db(+b.gain || 0)}`); }
+    if (d.linPhase && d.eqOn) { parts.push('線性相位'); lines.push('線性相位 EQ：「左右」頻段以對稱 FIR 處理，不改變相位'); }
+    if (d.conv && d.conv.on && d.conv.path) { parts.push('卷積'); lines.push(`卷積：${d.conv.name || 'IR'}（增益 ${db(+d.conv.gainDb || 0)}）`); }
+    if (d.comp && d.comp.on) { parts.push('多段壓縮'); lines.push(`多段壓縮：分界 ${hz(+d.comp.lo || 200)} / ${hz(+d.comp.hi || 4000)}`); }
+    proc.push({ ...row('專業 DSP', parts.join(' · ') || '專業 DSP', true, ...lines, '自動防削波 · 調整時平滑過渡'), pin: [to(pcm(F64, rateNow))] });
+  }
   if (chain.includes('channel')) {
     const parts = [], lines = [];
     const w = Number.isFinite(+d.width) ? +d.width : 100;
@@ -198,7 +208,7 @@ function buildSignal(host, s, o, t, r) {
   const devRate = dev.rate, sysRate = +r.system_rate || 0, srcRate = dsdRate > 0 ? dsdRate : src.rate;
   const mode = SM.exclusive(s) ? 'Core Audio 獨佔' : 'Core Audio 共享';
   const sentDirect = isDsd && filter.startsWith('none (DSD file sent directly)');
-  const dsp = chain.filter(x => x === 'eq' || x === 'crossfeed' || x === 'channel').map(x => ({ eq: 'EQ', crossfeed: 'Crossfeed', channel: '聲道' })[x]);
+  const dsp = chain.filter(x => x === 'eq' || x === 'crossfeed' || x === 'pro' || x === 'channel').map(x => ({ eq: 'EQ', crossfeed: 'Crossfeed', pro: '專業 DSP', channel: '聲道' })[x]);
   const rg = SM.replayGainDb(host, s, t);
   const format = formatText(dev.type, dev.bits, dev.container);
   const vm = SM.volumeModeOf(s);

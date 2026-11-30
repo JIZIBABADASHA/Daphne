@@ -122,11 +122,49 @@ static class SettingsMap
             double q = type is "LS" or "HS" ? ShelfSlope(q0, gain) : q0;
             bands.Add(new JsonObject { ["type"] = type, ["f"] = fc, ["q"] = Math.Clamp(q, 0.05, 30), ["gain_db"] = gain, ["on"] = on });
         }
+        // MIKU's pro stage: bands on one channel or mid / side, the linear-phase EQ (MIKU's types and Q: the stage
+        // designs them as MIKU does), the impulse response and the three-band compressor
+        bool linear = dsp && d.LinPhase;
+        var lin = new JsonArray(); var chBands = new JsonArray();
+        static string Ch(string c) => (c ?? "LR").ToUpperInvariant() is "L" or "R" or "M" or "S" ? c.ToUpperInvariant() : "LR";
+        static bool Live(string t, double gain, bool on) => on && ((t ?? "PK").ToUpperInvariant() is "LP" or "LPQ" or "HP" or "HPQ" || Math.Abs(gain) >= 1e-6);
+        static JsonObject ProBand(string t, double fc, double gain, double q) => new()
+        {
+            ["type"] = (t ?? "PK").ToUpperInvariant() switch { "LS" or "LSC" => "LSC", "HS" or "HSC" => "HSC", "LP" or "LPQ" => "LP", "HP" or "HPQ" => "HP", _ => "PK" },
+            ["f"] = Math.Clamp(fc, 1, 100000), ["q"] = Math.Clamp(q <= 0 ? 0.707 : q, 0.05, 40), ["gain_db"] = Math.Clamp(gain, -30, 30),
+        };
+        void LrBand(string t, double fc, double gain, double q, bool on)
+        {
+            if (!linear) Band(t, fc, gain, q, on);
+            else if (Live(t, gain, on)) lin.Add(ProBand(t, fc, gain, q));
+        }
         if (dsp && d.EqOn)
-            foreach (var b in d.Bands) Band(b.Type, b.Fc, b.Gain, b.Q, b.On);
+            foreach (var b in d.Bands)
+            {
+                if (Ch(b.Ch) == "LR") LrBand(b.Type, b.Fc, b.Gain, b.Q, b.On);
+                else if (Live(b.Type, b.Gain, b.On)) { var x = ProBand(b.Type, b.Fc, b.Gain, b.Q); x["ch"] = Ch(b.Ch); chBands.Add(x); }
+            }
         // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
         double ls = Math.Clamp(d?.Loudness ?? 50, 0, 100) / 100;
-        if (dsp && d.LoudnessOn && ls > 0) { Band("LSC", 100, 8 * ls, 0.7, true); Band("HSC", 10000, 4 * ls, 0.7, true); }
+        if (dsp && d.LoudnessOn && ls > 0) { LrBand("LSC", 100, 8 * ls, 0.7, true); LrBand("HSC", 10000, 4 * ls, 0.7, true); }
+        var conv = d?.Conv; var comp = d?.Comp;
+        var compBands = new JsonArray();
+        for (int i = 0; i < 3; i++)
+        {
+            var cb = comp?.Bands != null && i < comp.Bands.Count ? comp.Bands[i] : new CompBand();
+            compBands.Add(new JsonObject { ["thr_db"] = Math.Clamp(cb.Thr, -60, 0), ["ratio"] = Math.Clamp(cb.Ratio, 1, 20), ["makeup_db"] = Math.Clamp(cb.Gain, -12, 12) });
+        }
+        j["pro"] = new JsonObject
+        {
+            ["bands"] = chBands, ["linear"] = lin,
+            ["ir"] = new JsonObject { ["path"] = dsp && conv != null && conv.On && !string.IsNullOrEmpty(conv.Path) ? conv.Path : "", ["gain_db"] = Math.Clamp(conv?.GainDb ?? 0, -24, 12) },
+            ["comp"] = new JsonObject
+            {
+                ["enabled"] = dsp && comp != null && comp.On, ["lo"] = Math.Clamp(comp?.Lo ?? 200, 40, 2000), ["hi"] = Math.Clamp(comp?.Hi ?? 4000, 500, 16000),
+                ["attack_ms"] = Math.Clamp(comp?.Attack ?? 10, 0.1, 200), ["release_ms"] = Math.Clamp(comp?.Release ?? 150, 5, 2000), ["bands"] = compBands,
+            },
+            ["auto_preamp"] = d == null || d.AutoPreamp,
+        };
         var eq = new JsonObject { ["enabled"] = dsp && bands.Count > 0, ["bands"] = bands };
         eq["preamp_db"] = dsp && !d.AutoPreamp ? JsonValue.Create(Math.Min(0, d.PreampDb)) : JsonValue.Create("auto");
         j["eq"] = eq;

@@ -7,6 +7,7 @@
 #include "daphne/dsp/channel.h"
 #include "daphne/dsp/crossfeed.h"
 #include "daphne/dsp/eq.h"
+#include "daphne/dsp/pro.h"
 #include "daphne/engine/settings.h"
 
 namespace daphne {
@@ -20,6 +21,11 @@ std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs);
 void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s);
 
 void configure_channel(dsp::Channel& c, const ChannelSettings& s);
+
+void configure_pro(dsp::Pro& p, const ProSettings& s);
+
+// The pro stage changes the samples with these settings.
+bool pro_on(const ProSettings& s);
 
 // The channel stage changes the samples with these settings (a limiter counts: it may lower peaks).
 bool channel_on(const ChannelSettings& s);

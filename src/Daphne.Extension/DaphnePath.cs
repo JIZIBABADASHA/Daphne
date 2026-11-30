@@ -172,6 +172,23 @@ public sealed partial class DaphneEngine
             proc.Add(Row("EQ", (d.EqOn ? $"{on.Count} 段" : "響度補償") + (!d.EqOn || string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray())
                 with { pin = new[] { To(Pcm(F64, rateNow)) } });
         }
+        if (chain.Contains("pro") && d != null)
+        {
+            var parts = new List<string>();
+            var lines = new List<string>();
+            string ChName(string c) => c switch { "L" => "左", "R" => "右", "M" => "中央", "S" => "兩側", _ => null };
+            var chBands = d.EqOn ? d.Bands.Where(b => b.On && ChName((b.Ch ?? "").ToUpperInvariant()) != null).ToList() : new List<EqBand>();
+            if (chBands.Count > 0)
+            {
+                parts.Add($"聲道 EQ {chBands.Count} 段");
+                lines.AddRange(chBands.Select(b => $"{ChName(b.Ch.ToUpperInvariant())}：{BandName(b.Type)} {Hz(b.Fc)} · {Db(b.Gain)}"));
+            }
+            if (d.LinPhase && d.EqOn) { parts.Add("線性相位"); lines.Add("線性相位 EQ：「左右」頻段以對稱 FIR 處理，不改變相位"); }
+            if (d.Conv != null && d.Conv.On && !string.IsNullOrEmpty(d.Conv.Path)) { parts.Add("卷積"); lines.Add($"卷積：{(string.IsNullOrEmpty(d.Conv.Name) ? "IR" : d.Conv.Name)}（增益 {Db(d.Conv.GainDb)}）"); }
+            if (d.Comp != null && d.Comp.On) { parts.Add("多段壓縮"); lines.Add($"多段壓縮：分界 {Hz(d.Comp.Lo)} / {Hz(d.Comp.Hi)}"); }
+            lines.Add("自動防削波 · 調整時平滑過渡");
+            proc.Add(Row("專業 DSP", parts.Count > 0 ? string.Join(" · ", parts) : "專業 DSP", true, lines.ToArray()) with { pin = new[] { To(Pcm(F64, rateNow)) } });
+        }
         if (chain.Contains("channel") && d != null)
         {
             var parts = new List<string>();
