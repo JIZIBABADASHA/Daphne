@@ -208,3 +208,26 @@ TEST_CASE("Pro: settings JSON", "[pro]") {
     CHECK(back.settings.pro.comp_ratio[2] == 2.5);
     CHECK_FALSE(daphne::pro_on(daphne::ProSettings{}));
 }
+
+TEST_CASE("Pro: switching the linear-phase EQ on leaves no gap", "[pro]") {
+    // the wet output holds signal only after the kernel's latency (the block plus half the FIR):
+    // until then the dry signal plays, so a switch never drops out
+    Pro p(48000);
+    p.prepare({48000, 2, 480});
+    const int frames = 48000;
+    std::vector<double> in(2 * static_cast<size_t>(frames)), out(in.size());
+    for (int i = 0; i < frames; ++i) in[2 * i] = in[2 * i + 1] = 0.5 * std::sin(2 * M_PI * 440 * i / 48000.0);
+    ProParams q;
+    q.auto_preamp = false;
+    q.linear = {{"PK", 1000, 0.001, 1.0, 'L'}};
+    for (int at = 0; at < frames; at += 480) {
+        if (at == 4800) p.set_params(q);
+        p.process(in.data() + 2 * at, 480, out.data() + 2 * at);
+    }
+    double env = 0, low = 1;
+    for (int i = 0; i < frames; ++i) {
+        env = std::max(std::abs(out[2 * i]), env * 0.999);
+        if (i > 4800) low = std::min(low, env);
+    }
+    CHECK(low > 0.3);
+}

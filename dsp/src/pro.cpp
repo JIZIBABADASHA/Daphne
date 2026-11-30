@@ -26,13 +26,14 @@ void Convolver::set_kernel(const Kernel* nk, ConvState* spare) {
     on_ = true;
     if (nk == k_) return;
     if (!k_ || nk->B != s_.B) {
-        // a fresh start: empty history, dry until the first wet block, then a fade
+        // a fresh start: empty history, dry until the wet output holds signal (the kernel's latency: the block plus a
+            // linear-phase FIR's half length; earlier it would be the empty history, a gap), then a fade
         if (!spare || spare->B != nk->B || spare->cap < nk->P) return;   // no buffers for it: stay as is
         std::swap(s_, *spare);
         std::fill(s_.xr.begin(), s_.xr.end(), 0.0), std::fill(s_.xi.begin(), s_.xi.end(), 0.0);
         std::fill(s_.yr.begin(), s_.yr.end(), 0.0), std::fill(s_.yi.begin(), s_.yi.end(), 0.0);
         for (auto* v : {&s_.inL, &s_.inR, &s_.outL, &s_.outR, &s_.lastL, &s_.lastR}) std::fill(v->begin(), v->end(), 0.0);
-        k_ = nk, prev_ = nullptr, mix_ = 0, warm_ = nk->B, step_ = 1.0 / nk->B, pos_ = 0, head_ = 0;
+        k_ = nk, prev_ = nullptr, mix_ = 0, warm_ = nk->latency, step_ = 1.0 / nk->B, pos_ = 0, head_ = 0;
         return;
     }
     if (nk->P > s_.cap) {
