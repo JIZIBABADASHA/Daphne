@@ -34,6 +34,28 @@ void configure_channel(dsp::Channel& c, const ChannelSettings& s) {
     c.set_params(p);
 }
 
+void configure_stage(dsp::External& e, const Settings& s) {
+    const StageSettings& t = s.stage;
+    dsp::ExternalParams p;
+    auto band = [](const StageBandSettings& b) {
+        dsp::ExternalBand x;
+        x.type = b.type == "LSC" ? 1 : b.type == "HSC" ? 2 : b.type == "LP" ? 3 : b.type == "HP" ? 4 : 0;
+        x.ch = b.ch == "R" ? 1 : b.ch == "M" ? 2 : b.ch == "S" ? 3 : 0;
+        x.freq = b.f, x.gain_db = b.gain_db, x.q = b.q;
+        return x;
+    };
+    for (const auto& b : t.bands) p.bands.push_back(band(b));
+    for (const auto& b : t.linear) p.linear.push_back(band(b));
+    p.ir_path = t.ir_path, p.ir_gain_db = t.ir_gain_db;
+    p.comp = t.comp, p.comp_lo = t.comp_lo, p.comp_hi = t.comp_hi, p.comp_attack_ms = t.comp_attack_ms, p.comp_release_ms = t.comp_release_ms;
+    for (int i = 0; i < 3; ++i) p.comp_thr_db[i] = t.comp_thr_db[i], p.comp_ratio[i] = t.comp_ratio[i], p.comp_makeup_db[i] = t.comp_makeup_db[i];
+    p.auto_preamp = t.auto_preamp;
+    p.bypass = t.bypass;
+    // (muted, -100 dB and below: nothing is heard, and the compressor's envelope stays where unmuting finds it)
+    p.input_gain = s.volume.mode == VolumeMode::Digital && s.volume.db > -100.0 ? std::pow(10.0, s.volume.db / 20.0) : 1.0;
+    e.set_params(p);
+}
+
 bool channel_on(const ChannelSettings& s) {
     dsp::ChannelParams p;
     p.width = s.width, p.mono = s.mono, p.swap = s.swap, p.balance = s.balance, p.invert = s.invert;

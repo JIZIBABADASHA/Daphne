@@ -124,7 +124,7 @@ function buildPath(ctx) {
     }
     proc.push({ ...row('EQ', (d.eqOn ? `${on.length} 段` : '響度補償') + (d.eqOn && d.presetName ? ' · ' + d.presetName : ''), true, ...lines), pin: [to(pcm(F64, rateNow))] });
   }
-  if (chain.includes('channel')) {
+  if (chain.includes('channel') || chain.includes('limiter')) {   // (the limiter is a block of its own after a module's stage)
     const parts = [], lines = [];
     const w = Number.isFinite(+d.width) ? +d.width : 100;
     if (d.mono) { parts.push('單聲道'); lines.push('單聲道：(L + R) / 2，送到左右兩邊'); }
@@ -135,6 +135,10 @@ function buildPath(ctx) {
     if ((+d.delayL || 0) > 0.01 || (+d.delayR || 0) > 0.01) { parts.push('延遲'); lines.push(`聲道延遲：左 ${(+d.delayL || 0).toFixed(1)} ms · 右 ${(+d.delayR || 0).toFixed(1)} ms`); }
     if (d.limiter) { parts.push('限制器'); lines.push('限制器：峰值超過 −1 dBFS 時柔和壓下，不硬削波'); }
     proc.push({ ...row('聲道', parts.join(' · ') || '聲道', true, ...lines, '調整時平滑過渡'), pin: [to(pcm(F64, rateNow))] });
+  }
+  if (chain.includes('stage')) {   // an installed module's DSP stage (MIKU Pro DSP), from its library
+    const st = host.dspStage || null;
+    proc.push({ ...row(st && st.name || 'DSP 擴充', st && st.summary || '待命', true, '播放時間與歌詞已扣除它的延遲'), pin: [to(pcm(F64, rateNow))] });
   }
   if (chain.includes('resampler')) {
     rateNow = devRate;
@@ -198,7 +202,8 @@ function buildSignal(host, s, o, t, r) {
   const devRate = dev.rate, sysRate = +r.system_rate || 0, srcRate = dsdRate > 0 ? dsdRate : src.rate;
   const mode = SM.exclusive(s) ? 'Core Audio 獨佔' : 'Core Audio 共享';
   const sentDirect = isDsd && filter.startsWith('none (DSD file sent directly)');
-  const dsp = chain.filter(x => x === 'eq' || x === 'crossfeed' || x === 'channel').map(x => ({ eq: 'EQ', crossfeed: 'Crossfeed', channel: '聲道' })[x]);
+  const stageName = (host.dspStage && host.dspStage.name) || 'DSP 擴充';
+  const dsp = [...new Set(chain.filter(x => ['eq', 'crossfeed', 'channel', 'limiter', 'stage'].includes(x)).map(x => ({ eq: 'EQ', crossfeed: 'Crossfeed', stage: stageName })[x] || '聲道'))];
   const rg = SM.replayGainDb(host, s, t);
   const format = formatText(dev.type, dev.bits, dev.container);
   const vm = SM.volumeModeOf(s);

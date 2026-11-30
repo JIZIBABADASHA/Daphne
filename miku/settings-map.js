@@ -91,6 +91,33 @@ const bandType = t => ({ LSC: 'LS', HSC: 'HS', LP: 'LP', LPQ: 'LP', HP: 'HP', HP
 /** MIKU's volume mode on the Mac: there is no DAC hardware volume, "hardware" plays as digital (as MIKU's own core). */
 const volumeModeOf = s => (s.volumeMode === 'fixed' ? 'fixed' : 'digital');
 
+// a band as Daphne's stage takes it (ch: L, R, M or S; none for the linear-phase ones)
+function stageBand(b, ch) {
+  const t = String(b.type || 'PK').toUpperCase();
+  const type = t === 'LS' || t === 'LSC' ? 'LSC' : t === 'HS' || t === 'HSC' ? 'HSC' : t === 'LP' || t === 'LPQ' ? 'LP' : t === 'HP' || t === 'HPQ' ? 'HP' : 'PK';
+  const x = { type, f: clamp(+b.fc || 1000, 1, 100000), q: clamp(+b.q > 0 ? +b.q : 0.707, 0.05, 40), gain_db: clamp(+b.gain || 0, -30, 30) };
+  if (ch) x.ch = ch;
+  return x;
+}
+
+// the module's settings (MIKU Pro DSP's) as Daphne's "stage"; bypass while MIKU's DSP is off
+function stageOf(st, linear, dsp) {
+  const m = st.settings || {}, on = m.on !== false, ir = m.ir || {}, comp = m.comp || {}, cb = Array.isArray(comp.bands) ? comp.bands : [];
+  const num = (v, def) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
+  const bands = on ? (m.bands || []).filter(b => b && b.on !== false && ['L', 'R', 'M', 'S'].includes(b.ch) && (num(b.gain, 0) !== 0 || ['LP', 'HP'].includes(b.type)))
+    .map(b => stageBand(b, b.ch)) : [];
+  return {
+    lib: st.lib, bypass: !dsp, bands, linear: on ? linear : [],
+    ir: { path: on && ir.on && typeof ir.path === 'string' ? ir.path : '', gain_db: clamp(num(ir.gain, 0), -24, 12) },
+    comp: {
+      enabled: on && !!comp.on, lo: clamp(num(comp.lo, 200), 40, 2000), hi: clamp(num(comp.hi, 3000), 500, 16000),
+      attack_ms: clamp(num(comp.attack, 10), 0.1, 200), release_ms: clamp(num(comp.release, 150), 5, 2000),
+      bands: [0, 1, 2].map(i => { const b = cb[i] || {}; return { thr_db: clamp(num(b.threshold, -24), -60, 0), ratio: clamp(num(b.ratio, 2), 1, 20), makeup_db: clamp(num(b.makeup, 0), -12, 12) }; }),
+    },
+    auto_preamp: m.autoPreamp !== false,
+  };
+}
+
 function build(host, s, o, t) {
   const j = {};
   const dsd = exclusive(s) && (s.dsdMode === 'dop' || s.dop === true) ? 'dop' : 'pcm';   // the Mac has no native DSD
@@ -121,7 +148,17 @@ function build(host, s, o, t) {
     const q = type === 'LS' || type === 'HS' ? shelfSlope(+b.q || 0.707, +b.gain || 0) : +b.q || 0.707;
     bands.push({ type, f: +b.fc || 1000, q: clamp(q, 0.05, 30), gain_db: +b.gain || 0, on: b.on !== false });
   };
-  if (dsp && d.eqOn) for (const b of d.bands || []) band(b);
+  // an installed module's DSP stage (MIKU Pro DSP; MIKU's host.dspStage: { lib, settings, takesEq }) runs here from its
+  // library, after the channel tools and before the limiter, as in MIKU's own cores; with its linear-phase EQ it takes
+  // MIKU's EQ bands (the loudness shelves stay in Daphne's EQ)
+  const st = host.dspStage || null;
+  const staged = !!(st && st.lib), eqToStage = staged && !!st.takesEq, linear = [];
+  const isLpHp = t => ['LP', 'LPQ', 'HP', 'HPQ'].includes(String(t || 'PK').toUpperCase());
+  if (dsp && d.eqOn)
+    for (const b of d.bands || []) {
+      if (!eqToStage) band(b);
+      else if (b.on !== false && (isLpHp(b.type) || Math.abs(+b.gain || 0) >= 1e-6)) linear.push(stageBand(b));
+    }
   // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
   const ls = clamp(Number.isFinite(+d.loudness) ? +d.loudness : 50, 0, 100) / 100;
   if (dsp && d.loudnessOn && ls > 0) { band({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }); band({ type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 }); }
@@ -136,6 +173,8 @@ function build(host, s, o, t) {
     balance: clamp(+d.balance || 0, -1, 1), invert: !!d.invert,
     delay_l_ms: clamp(+d.delayL || 0, 0, 20), delay_r_ms: clamp(+d.delayR || 0, 0, 20), limiter: !!d.limiter,
   } : { width: 1, mono: false, swap: false, balance: 0, invert: false, delay_l_ms: 0, delay_r_ms: 0, limiter: false };
+
+  if (staged) j.stage = stageOf(st, linear, dsp);
 
   const digital = volumeModeOf(s) === 'digital';
   const db = s.muted ? -120 : clamp(+s.volumeDb || 0, -120, 0);

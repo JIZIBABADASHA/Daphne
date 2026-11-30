@@ -7,6 +7,7 @@
 #include "daphne/dsp/channel.h"
 #include "daphne/dsp/crossfeed.h"
 #include "daphne/dsp/eq.h"
+#include "daphne/dsp/external.h"
 #include "daphne/engine/settings.h"
 
 namespace daphne {
@@ -23,6 +24,9 @@ void configure_channel(dsp::Channel& c, const ChannelSettings& s);
 
 // The channel stage changes the samples with these settings (a limiter counts: it may lower peaks).
 bool channel_on(const ChannelSettings& s);
+
+// The host's stage (s.stage) with the volume the gain stage applies before it (its compressor divides it out).
+void configure_stage(dsp::External& e, const Settings& s);
 
 // The gain stage's level: digital volume plus the track's headroom.
 inline double gain_db(const Settings& s) {

@@ -5,6 +5,7 @@
 #include "daphne/dsp/crossfeed.h"
 #include "daphne/dsp/downmix.h"
 #include "daphne/dsp/eq.h"
+#include "daphne/dsp/external.h"
 #include "daphne/dsp/gain.h"
 #include "daphne/dsp/limiter.h"
 #include "daphne/dsp/modulator.h"
@@ -21,9 +22,22 @@ bool eq_on(const EqSettings& e) {
     return e.enabled && std::any_of(e.bands.begin(), e.bands.end(), [](const EqBand& b) { return b.on; });
 }
 
-// gain, crossfeed, EQ and the channel stage pass samples through unchanged with these settings
+// gain, crossfeed, EQ, the channel stage and the host's stage pass samples through unchanged with these settings
+// (the host's stage in bypass gives its input's samples, only later)
 bool level_stages_identity(const Settings& s) {
-    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !channel_on(s.channel);
+    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !channel_on(s.channel) && (s.stage.lib.empty() || s.stage.bypass);
+}
+
+// With the host's stage the channel limiter moves after it (the stage sits between the channel delays and
+// the limiter, as in the host's own chain): the channel block without it, and a limiter block of its own.
+ChannelSettings matrix_part(ChannelSettings c, const Settings& s) {
+    if (!s.stage.lib.empty()) c.limiter = false;
+    return c;
+}
+ChannelSettings limiter_part(const ChannelSettings& c) {
+    ChannelSettings l;
+    l.limiter = c.limiter;
+    return l;
 }
 
 // The modulator's input limiter: ceiling 0.85 x the loop's maximum stable input (after the gain);
@@ -45,6 +59,8 @@ std::string DspChain::structure_key(const Settings& s) {
     k.eq = {};
     k.crossfeed = {};
     k.channel = {};
+    k.stage = {};
+    k.stage.lib = s.stage.lib;   // another library (or none): another chain; its settings change in place
     k.volume = {};
     k.headroom_db = 0.0;
     k.design = {};
@@ -75,7 +91,7 @@ void DspChain::add(std::string name, std::unique_ptr<dsp::Block> b, int& frames,
 
 bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat& dev, int chunk, std::string* error) {
     st_.clear();
-    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, chan_ = nullptr, quant_ = nullptr;
+    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, chan_ = nullptr, stage_ = nullptr, lim_ = nullptr, quant_ = nullptr;
     clips_taken_ = 0;
     src_ = src;
     dev_ = dev;
@@ -118,19 +134,30 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     add("eq", std::move(peq), frames, rate, ch);
     // width / swap / balance / polarity / delay / limiter (stereo; a pass-through otherwise)
     auto chan = std::make_unique<dsp::Channel>();
-    configure_channel(*chan, s.channel);
+    configure_channel(*chan, matrix_part(s.channel, s));
     chan_ = chan.get();
     add("channel", std::move(chan), frames, rate, ch);
+    // the host's stage (a shared library, dsp/external.h), then the channel limiter
+    if (!s.stage.lib.empty()) {
+        auto st = std::make_unique<dsp::External>(s.stage.lib);
+        configure_stage(*st, s);
+        stage_ = st.get();
+        add("stage", std::move(st), frames, rate, ch);
+        auto lim = std::make_unique<dsp::Channel>();
+        configure_channel(*lim, limiter_part(s.channel));
+        lim_ = lim.get();
+        add("limiter", std::move(lim), frames, rate, ch);
+    }
 
     // 4. upsampling: to the device (pcm) or to the modulator's input rate (dsd), the same filter
     if (dev.rate != rate || s.filter.apodize)
         add(s.core == CoreMode::Dsd ? "modulator pre-filter" : "resampler", make_resampler(s.filter, rate, dev.rate), frames, rate, ch);
     if (s.core == CoreMode::Dsd) add("modulator limiter", modulator_limiter(s.modulator), frames, rate, ch);
 
-    // the stages other than gain / crossfeed / EQ / channel pass samples through
+    // the stages other than gain / crossfeed / EQ / channel / the host's stage pass samples through
     pre_transparent_ = std::all_of(st_.begin(), st_.end(), [&](const Stage& x) {
         const dsp::Block* b = x.block.get();
-        return b == gain_ || b == xf_ || b == peq_ || b == chan_ || b->is_identity();
+        return b == gain_ || b == xf_ || b == peq_ || b == chan_ || b == stage_ || b == lim_ || b->is_identity();
     });
 
     // 5. DSD file converted to PCM (+6 dB): peaks above the SACD reference are limited, not clipped
@@ -162,7 +189,9 @@ bool DspChain::update(const Settings& s) {
     gain_->set_db(gain_db(s));
     configure_crossfeed(*xf_, s.crossfeed);
     peq_->set_params(make_peq_params(s.eq, eq_rate_));
-    configure_channel(*chan_, s.channel);
+    configure_channel(*chan_, matrix_part(s.channel, s));
+    if (stage_) configure_stage(*stage_, s);
+    if (lim_) configure_channel(*lim_, limiter_part(s.channel));
     return true;
 }
 

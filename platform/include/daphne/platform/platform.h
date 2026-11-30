@@ -86,6 +86,14 @@ bool seek_file(FILE* f, int64_t offset);
 // A number that differs between the threads of this process (temporary file names).
 uint64_t thread_tag();
 
+// ---- shared libraries (an external processing stage, dsp/external.h)
+
+// Loads a shared library (.dll / .dylib / .so) by path; nullptr and *error (the system's reason) when it
+// cannot. A library loaded here is never unloaded.
+void* load_library(const std::filesystem::path& p, std::string* error);
+// An exported function of a library from load_library(); nullptr when it has none of that name.
+void* library_symbol(void* lib, const char* name);
+
 // ---- paths <-> UTF-8 (the C API and JSON use UTF-8; Windows paths are UTF-16)
 // Never throw: on Windows an invalid sequence either way becomes U+FFFD (a file name may hold an
 // unpaired surrogate); elsewhere the bytes pass through.

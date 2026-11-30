@@ -1,6 +1,7 @@
 // platform.h on macOS and Linux.
 #include "daphne/platform/platform.h"
 
+#include <dlfcn.h>
 #include <pthread.h>
 #include <sched.h>
 
@@ -171,5 +172,16 @@ uint64_t thread_tag() { return std::hash<std::thread::id>{}(std::this_thread::ge
 std::filesystem::path path_from_utf8(std::string_view s) { return std::filesystem::path(std::string(s)); }
 
 std::string path_to_utf8(const std::filesystem::path& p) { return p.native(); }
+
+void* load_library(const std::filesystem::path& p, std::string* error) {
+    void* h = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!h && error) {
+        const char* e = dlerror();
+        *error = e ? e : "cannot load " + p.string();
+    }
+    return h;
+}
+
+void* library_symbol(void* lib, const char* name) { return lib ? dlsym(lib, name) : nullptr; }
 
 }  // namespace daphne::platform

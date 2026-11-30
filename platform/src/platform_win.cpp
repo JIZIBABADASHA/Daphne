@@ -122,4 +122,14 @@ std::string path_to_utf8(const std::filesystem::path& p) {
     return utf8(w.data(), static_cast<int>(w.size()));
 }
 
+void* load_library(const std::filesystem::path& p, std::string* error) {
+    HMODULE h = LoadLibraryExW(p.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!h && error) *error = "cannot load " + path_to_utf8(p) + " (error " + std::to_string(GetLastError()) + ")";
+    return reinterpret_cast<void*>(h);
+}
+
+void* library_symbol(void* lib, const char* name) {
+    return lib ? reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name)) : nullptr;
+}
+
 }  // namespace daphne::platform

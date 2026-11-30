@@ -13,6 +13,7 @@ add_executable(daphne_tests
     test_dsd_output.cpp
     test_downmix.cpp
     test_eq.cpp
+    test_external.cpp
     test_file_bytes.cpp
     test_filter_design.cpp
     test_fma.cpp
@@ -25,6 +26,11 @@ add_executable(daphne_tests
     test_resampler.cpp
 )
 target_link_libraries(daphne_tests PRIVATE daphne_engine daphne_core catch2_main)
+# a stand-in for a host's stage library (dsp/external.h), loaded by path
+add_library(daphne_test_stage MODULE test_stage_lib.cpp)
+set_target_properties(daphne_test_stage PROPERTIES CXX_VISIBILITY_PRESET hidden)
+add_dependencies(daphne_tests daphne_test_stage)
+target_compile_definitions(daphne_tests PRIVATE DAPHNE_TEST_STAGE="$<TARGET_FILE:daphne_test_stage>")
 # the Core Audio output on a real Mac (hidden tests: daphne_tests "[.coreaudio]")
 if(APPLE)
     target_sources(daphne_tests PRIVATE test_coreaudio.cpp)

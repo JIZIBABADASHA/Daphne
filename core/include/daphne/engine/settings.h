@@ -18,6 +18,14 @@
 //   "crossfeed": { "enabled": false, "fc": 100 .. 3000, "amount": 0 .. 1 },
 //   "channel": { "width": 0 .. 2, "mono": false, "swap": false, "balance": -1 .. 1, "invert": false,
 //                "delay_l_ms": 0 .. 20, "delay_r_ms": 0 .. 20, "limiter": false },
+//   "stage":   { "lib": "", "bypass": false,          a stage in a shared library (dsp/external.h), "" none
+//                "bands": [ { "type": "PK" | "LSC" | "HSC" | "LP" | "HP", "f": Hz, "q": 0.05 .. 40,
+//                             "gain_db": -30 .. 30, "ch": "L" | "R" | "M" | "S" } ],
+//                "linear": [ the same without "ch": both channels, as a linear-phase FIR ],
+//                "ir": { "path": "", "gain_db": -24 .. 12 },
+//                "comp": { "enabled": false, "lo": 40 .. 2000, "hi": 500 .. 16000, "attack_ms": 0.1 .. 200,
+//                          "release_ms": 5 .. 2000, "bands": [ { "thr_db": -60 .. 0, "ratio": 1 .. 20, "makeup_db": -12 .. 12 } x3 ] },
+//                "auto_preamp": true },
 //   "volume":  { "mode": "digital" | "fixed", "db": -120 .. 0 },
 //   "headroom_db": -24 .. 24,
 //   "dsd_modulator": { "order": 5 | 8, "osr": 64 | 128 | 256 | 512 | 1024 },
@@ -136,6 +144,28 @@ struct ChannelSettings {
     bool limiter = false;
 };
 
+// A host's own stage in a shared library (dsp/external.h; MIKU's DSP extensions), after the channel matrix and
+// delays, before the channel limiter. Off when lib is empty.
+struct StageBandSettings {
+    std::string type = "PK";     // PK | LSC | HSC | LP | HP (Q for the shelves too)
+    double f = 1000.0;
+    double q = 0.7071;
+    double gain_db = 0.0;
+    std::string ch = "L";        // L | R | M | S (bands only)
+};
+
+struct StageSettings {
+    std::string lib;             // the library's path; changing it builds a new chain
+    bool bypass = false;         // the input at the same delay
+    std::vector<StageBandSettings> bands, linear;
+    std::string ir_path;
+    double ir_gain_db = 0.0;
+    bool comp = false;
+    double comp_lo = 200.0, comp_hi = 3000.0, comp_attack_ms = 10.0, comp_release_ms = 150.0;
+    double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
+    bool auto_preamp = true;
+};
+
 struct VolumeSettings {
     VolumeMode mode = VolumeMode::Fixed;
     double db = 0.0;
@@ -160,6 +190,7 @@ struct Settings {
     EqSettings eq;
     CrossfeedSettings crossfeed;
     ChannelSettings channel;
+    StageSettings stage;
     VolumeSettings volume;
     double headroom_db = 0.0;    // per-track gain (ReplayGain) before the processing chain
     ModulatorSettings modulator;

@@ -172,7 +172,7 @@ public sealed partial class DaphneEngine
             proc.Add(Row("EQ", (d.EqOn ? $"{on.Count} 段" : "響度補償") + (!d.EqOn || string.IsNullOrEmpty(d.PresetName) ? "" : " · " + d.PresetName), true, lines.ToArray())
                 with { pin = new[] { To(Pcm(F64, rateNow)) } });
         }
-        if (chain.Contains("channel") && d != null)
+        if ((chain.Contains("channel") || chain.Contains("limiter")) && d != null)   // (the limiter is a block of its own after a module's stage)
         {
             var parts = new List<string>();
             var lines = new List<string>();
@@ -186,6 +186,14 @@ public sealed partial class DaphneEngine
             if (d.Limiter) { parts.Add("限制器"); lines.Add("限制器：峰值超過 −1 dBFS 時柔和壓下，不硬削波"); }
             lines.Add("調整時平滑過渡");
             proc.Add(Row("聲道", parts.Count > 0 ? string.Join(" · ", parts) : "聲道", true, lines.ToArray()) with { pin = new[] { To(Pcm(F64, rateNow)) } });
+        }
+        if (chain.Contains("stage"))   // an installed module's DSP stage (MIKU Pro DSP), from its library
+        {
+            var sp = Miku.Audio.DspProcessor.StageProvider;
+            string what = null;
+            try { what = sp?.DspSummary; } catch { }
+            proc.Add(Row(sp?.DspName ?? "DSP 擴充", string.IsNullOrEmpty(what) ? "待命" : what, true,
+                "播放時間與歌詞已扣除它的延遲") with { pin = new[] { To(Pcm(F64, rateNow)) } });
         }
         if (chain.Contains("resampler"))
         {
