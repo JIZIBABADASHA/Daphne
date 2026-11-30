@@ -27,4 +27,19 @@ std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs) 
 
 void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s) { c.set_params(s.enabled, s.amount, s.fc); }
 
+void configure_channel(dsp::Channel& c, const ChannelSettings& s) {
+    dsp::ChannelParams p;
+    p.width = s.width, p.mono = s.mono, p.swap = s.swap, p.balance = s.balance, p.invert = s.invert;
+    p.delay_l_ms = s.delay_l_ms, p.delay_r_ms = s.delay_r_ms, p.limiter = s.limiter;
+    c.set_params(p);
+}
+
+bool channel_on(const ChannelSettings& s) {
+    dsp::ChannelParams p;
+    p.width = s.width, p.mono = s.mono, p.swap = s.swap, p.balance = s.balance, p.invert = s.invert;
+    double m[4];
+    dsp::Channel::matrix(p, m);
+    return !(m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0) || s.delay_l_ms > 0.0 || s.delay_r_ms > 0.0 || s.limiter;
+}
+
 }  // namespace daphne

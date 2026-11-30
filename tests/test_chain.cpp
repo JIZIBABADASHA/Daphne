@@ -69,6 +69,10 @@ TEST_CASE("Chain: stage order and which stages appear", "[chain]") {
     s.eq.bands = {{EqType::PK, 1000.0, 1.0, 3.0, true}};
     CHECK(stages(s, source(44100, 6, 24), device(176400, 2, SampleType::Int32, 32)) ==
           std::vector<std::string>{"downmix", "volume", "crossfeed", "eq", "resampler", "quantizer"});
+    // the channel tools after the EQ, at the source rate
+    Settings c;
+    c.channel.swap = true;
+    CHECK(stages(c, source(44100, 2, 16), device(44100, 2, SampleType::Int32, 32)) == std::vector<std::string>{"channel", "quantizer"});
     // apodizing at the source rate: the resampler runs at 1x
     Settings a;
     a.filter.apodize = true;

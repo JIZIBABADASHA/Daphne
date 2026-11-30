@@ -231,7 +231,7 @@ LoadResult settings_from_json(const json& j) {
         return res;
     }
     Settings& s = res.settings;
-    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "volume", "headroom_db", "dsd_modulator",
+    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "channel", "volume", "headroom_db", "dsd_modulator",
                          "design"});
     int version = kSettingsVersion;
     r.integer(j, "version", "", version, 1, 1000);
@@ -248,6 +248,17 @@ LoadResult settings_from_json(const json& j) {
         r.boolean(*o, "enabled", "crossfeed", s.crossfeed.enabled);
         r.number(*o, "fc", "crossfeed", s.crossfeed.fc, 100.0, 3000.0);
         r.number(*o, "amount", "crossfeed", s.crossfeed.amount, 0.0, 1.0);
+    }
+    if (auto* o = r.object(j, "channel", "")) {
+        r.check_keys(*o, "channel", {"width", "mono", "swap", "balance", "invert", "delay_l_ms", "delay_r_ms", "limiter"});
+        r.number(*o, "width", "channel", s.channel.width, 0.0, 2.0);
+        r.boolean(*o, "mono", "channel", s.channel.mono);
+        r.boolean(*o, "swap", "channel", s.channel.swap);
+        r.number(*o, "balance", "channel", s.channel.balance, -1.0, 1.0);
+        r.boolean(*o, "invert", "channel", s.channel.invert);
+        r.number(*o, "delay_l_ms", "channel", s.channel.delay_l_ms, 0.0, 20.0);
+        r.number(*o, "delay_r_ms", "channel", s.channel.delay_r_ms, 0.0, 20.0);
+        r.boolean(*o, "limiter", "channel", s.channel.limiter);
     }
     if (auto* o = r.object(j, "volume", "")) {
         r.check_keys(*o, "volume", {"mode", "db"});
@@ -305,6 +316,15 @@ json settings_to_json(const Settings& s) {
           {"double_double", s.filter.double_double}}},
         {"eq", {{"enabled", s.eq.enabled}, {"preamp_db", auto_or(s.eq.preamp_db)}, {"bands", bands}}},
         {"crossfeed", {{"enabled", s.crossfeed.enabled}, {"fc", s.crossfeed.fc}, {"amount", s.crossfeed.amount}}},
+        {"channel",
+         {{"width", s.channel.width},
+          {"mono", s.channel.mono},
+          {"swap", s.channel.swap},
+          {"balance", s.channel.balance},
+          {"invert", s.channel.invert},
+          {"delay_l_ms", s.channel.delay_l_ms},
+          {"delay_r_ms", s.channel.delay_r_ms},
+          {"limiter", s.channel.limiter}}},
         {"volume", {{"mode", to_name(kVolumeMode, s.volume.mode)}, {"db", s.volume.db}}},
         {"headroom_db", s.headroom_db},
         {"dsd_modulator", {{"order", s.modulator.order}, {"osr", s.modulator.osr}}},

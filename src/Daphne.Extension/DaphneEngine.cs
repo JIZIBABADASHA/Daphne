@@ -710,7 +710,7 @@ public sealed partial class DaphneEngine : IAudioEngine
         bool sentDirect = isDsd && filter.StartsWith("none (DSD file sent directly)");
         bool dsdFile = sentDirect;
         // DSP: what changes the sound (MIKU's EQ, crossfeed); the volume and ReplayGain have their own rows
-        var dsp = chain.Where(x => x is "eq" or "crossfeed").Select(x => x == "eq" ? "EQ" : "Crossfeed").ToList();
+        var dsp = chain.Where(x => x is "eq" or "crossfeed" or "channel").Select(x => x switch { "eq" => "EQ", "crossfeed" => "Crossfeed", _ => "聲道" }).ToList();
         double rg = SettingsMap.ReplayGainDb(_s, t);
         string format = nativeDsd ? "DSD 原生" : FormatText(devType, dev.GetProperty("bits").GetInt32(), dev.GetProperty("container").GetInt32());
         string volumeMode = dsdFile && _s.VolumeMode == "digital" ? (_caps != null && _caps.HardwareVolume ? "hardware" : "none") : _s.VolumeMode;
@@ -740,8 +740,6 @@ public sealed partial class DaphneEngine : IAudioEngine
         };
         // warnings under the card
         var notes = new List<string>();
-        if (_s.Dsp != null && _s.Dsp.Enabled && (Math.Abs(_s.Dsp.Balance) > 0.001 || _s.Dsp.Invert))
-            notes.Add("Daphne 內核沒有平衡 / 反相，這兩項設定不會作用。");
         if (resFrom > 0)
             notes.Add($"DAC 不支援 {Khz(resFrom)} kHz，這首改以 {Khz(src.GetProperty("rate").GetInt32())} kHz 播放（Daphne 重新取樣，非 bit-perfect）。");
         if (viaMixer)

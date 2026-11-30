@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "daphne/dsp/channel.h"
 #include "daphne/dsp/crossfeed.h"
 #include "daphne/dsp/eq.h"
 #include "daphne/engine/settings.h"
@@ -17,6 +18,11 @@ std::vector<dsp::PeqBand> peq_bands(const EqSettings& s);
 std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs);
 
 void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s);
+
+void configure_channel(dsp::Channel& c, const ChannelSettings& s);
+
+// The channel stage changes the samples with these settings (a limiter counts: it may lower peaks).
+bool channel_on(const ChannelSettings& s);
 
 // The gain stage's level: digital volume plus the track's headroom.
 inline double gain_db(const Settings& s) {

@@ -111,14 +111,30 @@ function buildPath(ctx) {
     });
   }
   if (chain.includes('eq')) {
-    const on = (d.bands || []).filter(b => b.on !== false);
+    const on = d.eqOn ? (d.bands || []).filter(b => b.on !== false) : [];
     const q = b => String(+(+b.q || 0).toFixed(2));
     const lines = ['前級：' + (d.autoPreamp ? '自動' : db(Math.min(0, +d.preampDb || 0)))];
     for (const b of on) {
       const t = String(b.type || 'PK').toUpperCase();
       lines.push(['LP', 'LPQ', 'HP', 'HPQ'].includes(t) ? `${bandName(t)} ${hz(+b.fc)} · Q ${q(b)}` : `${bandName(t)} ${hz(+b.fc)} · ${db(+b.gain || 0)} · Q ${q(b)}`);
     }
-    proc.push({ ...row('EQ', `${on.length} 段` + (d.presetName ? ' · ' + d.presetName : ''), true, ...lines), pin: [to(pcm(F64, rateNow))] });
+    if (d.loudnessOn && (Number.isFinite(+d.loudness) ? +d.loudness : 50) > 0) {
+      const ls = (Number.isFinite(+d.loudness) ? +d.loudness : 50) / 100;
+      lines.push(`響度補償：低架 100 Hz ${db(8 * ls)} · 高架 10 kHz ${db(4 * ls)}`);
+    }
+    proc.push({ ...row('EQ', (d.eqOn ? `${on.length} 段` : '響度補償') + (d.eqOn && d.presetName ? ' · ' + d.presetName : ''), true, ...lines), pin: [to(pcm(F64, rateNow))] });
+  }
+  if (chain.includes('channel')) {
+    const parts = [], lines = [];
+    const w = Number.isFinite(+d.width) ? +d.width : 100;
+    if (d.mono) { parts.push('單聲道'); lines.push('單聲道：(L + R) / 2，送到左右兩邊'); }
+    else if (Math.abs(w - 100) > 0.5) { parts.push(`寬度 ${Math.round(w)}%`); lines.push(`立體聲寬度：${Math.round(w)}%（中央 / 兩側）`); }
+    if (d.swap) { parts.push('左右互換'); lines.push('左右互換：左右聲道對調'); }
+    if (Math.abs(+d.balance || 0) > 0.001) { parts.push('平衡'); lines.push(`平衡：${+d.balance > 0 ? '偏右' : '偏左'} ${Math.round(Math.abs(+d.balance) * 100)}%`); }
+    if (d.invert) { parts.push('反相'); lines.push('反相：左右聲道極性反轉'); }
+    if ((+d.delayL || 0) > 0.01 || (+d.delayR || 0) > 0.01) { parts.push('延遲'); lines.push(`聲道延遲：左 ${(+d.delayL || 0).toFixed(1)} ms · 右 ${(+d.delayR || 0).toFixed(1)} ms`); }
+    if (d.limiter) { parts.push('限制器'); lines.push('限制器：峰值超過 −1 dBFS 時柔和壓下，不硬削波'); }
+    proc.push({ ...row('聲道', parts.join(' · ') || '聲道', true, ...lines, '調整時平滑過渡'), pin: [to(pcm(F64, rateNow))] });
   }
   if (chain.includes('resampler')) {
     rateNow = devRate;
@@ -182,7 +198,7 @@ function buildSignal(host, s, o, t, r) {
   const devRate = dev.rate, sysRate = +r.system_rate || 0, srcRate = dsdRate > 0 ? dsdRate : src.rate;
   const mode = SM.exclusive(s) ? 'Core Audio 獨佔' : 'Core Audio 共享';
   const sentDirect = isDsd && filter.startsWith('none (DSD file sent directly)');
-  const dsp = chain.filter(x => x === 'eq' || x === 'crossfeed').map(x => (x === 'eq' ? 'EQ' : 'Crossfeed'));
+  const dsp = chain.filter(x => x === 'eq' || x === 'crossfeed' || x === 'channel').map(x => ({ eq: 'EQ', crossfeed: 'Crossfeed', channel: '聲道' })[x]);
   const rg = SM.replayGainDb(host, s, t);
   const format = formatText(dev.type, dev.bits, dev.container);
   const vm = SM.volumeModeOf(s);
@@ -198,7 +214,6 @@ function buildSignal(host, s, o, t, r) {
   };
   const notes = [];
   const d = s.dsp || {};
-  if (d.enabled && (Math.abs(+d.balance || 0) > 0.001 || d.invert)) notes.push('Daphne 內核沒有平衡 / 反相，這兩項設定不會作用。');
   if (sysRate > 0) notes.push(`裝置目前是 ${khz(sysRate)} kHz，由 macOS 把 ${khz(devRate)} kHz 轉成裝置的取樣率。`);
   if (sentDirect && volumeMode === 'none') notes.push('DSD 直送時無法使用數位音量，DAC 會以原始音量輸出，請用 DAC 的音量旋鈕調整。');
   const clipped = +r.clipped || 0;

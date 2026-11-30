@@ -112,21 +112,30 @@ function build(host, s, o, t) {
     double_double: o.doubleDouble,
   };
 
-  // MIKU's DSP: EQ and crossfeed run in Daphne; balance / invert have no stage in the core
+  // MIKU's DSP: EQ (with loudness as two more shelves), crossfeed and the channel tools run in Daphne
   const d = s.dsp || {};
   const dsp = !!d.enabled;
   const bands = [];
-  if (dsp && d.eqOn)
-    for (const b of d.bands || []) {
-      const type = bandType(b.type);
-      const q = type === 'LS' || type === 'HS' ? shelfSlope(+b.q || 0.707, +b.gain || 0) : +b.q || 0.707;
-      bands.push({ type, f: +b.fc || 1000, q: clamp(q, 0.05, 30), gain_db: +b.gain || 0, on: b.on !== false });
-    }
-  j.eq = { enabled: dsp && !!d.eqOn && bands.length > 0, bands, preamp_db: dsp && !d.autoPreamp ? Math.min(0, +d.preampDb || 0) : 'auto' };
+  const band = b => {
+    const type = bandType(b.type);
+    const q = type === 'LS' || type === 'HS' ? shelfSlope(+b.q || 0.707, +b.gain || 0) : +b.q || 0.707;
+    bands.push({ type, f: +b.fc || 1000, q: clamp(q, 0.05, 30), gain_db: +b.gain || 0, on: b.on !== false });
+  };
+  if (dsp && d.eqOn) for (const b of d.bands || []) band(b);
+  // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
+  const ls = clamp(Number.isFinite(+d.loudness) ? +d.loudness : 50, 0, 100) / 100;
+  if (dsp && d.loudnessOn && ls > 0) { band({ type: 'LSC', fc: 100, gain: 8 * ls, q: 0.7 }); band({ type: 'HSC', fc: 10000, gain: 4 * ls, q: 0.7 }); }
+  j.eq = { enabled: dsp && bands.length > 0, bands, preamp_db: dsp && !d.autoPreamp ? Math.min(0, +d.preampDb || 0) : 'auto' };
   // MIKU's crossfeed feed (direct vs crossfed level in dB) → the mix amount k: k / (1 - k) = 10^(-feed / 20)
   const cf = d.crossfeed || {};
   const r = Math.pow(10, -(Number.isFinite(+cf.feed) ? +cf.feed : 4.5) / 20);
   j.crossfeed = { enabled: dsp && !!cf.on, fc: clamp(+cf.fc || 700, 100, 3000), amount: clamp(r / (1 + r), 0, 1) };
+  // mono / width, swap, balance, polarity, delay per channel, limiter (Daphne's channel stage)
+  j.channel = dsp ? {
+    width: clamp(Number.isFinite(+d.width) ? +d.width / 100 : 1, 0, 2), mono: !!d.mono, swap: !!d.swap,
+    balance: clamp(+d.balance || 0, -1, 1), invert: !!d.invert,
+    delay_l_ms: clamp(+d.delayL || 0, 0, 20), delay_r_ms: clamp(+d.delayR || 0, 0, 20), limiter: !!d.limiter,
+  } : { width: 1, mono: false, swap: false, balance: 0, invert: false, delay_l_ms: 0, delay_r_ms: 0, limiter: false };
 
   const digital = volumeModeOf(s) === 'digital';
   const db = s.muted ? -120 : clamp(+s.volumeDb || 0, -120, 0);

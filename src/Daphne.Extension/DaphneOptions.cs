@@ -112,18 +112,22 @@ static class SettingsMap
             ["double_double"] = o.DoubleDouble,
         };
 
-        // MIKU's DSP: EQ and crossfeed run in Daphne; balance / invert have no stage in the core
+        // MIKU's DSP: EQ (with loudness as two more shelves), crossfeed and the channel tools run in Daphne
         var d = s.Dsp;
         bool dsp = d != null && d.Enabled;
         var bands = new JsonArray();
+        void Band(string t, double fc, double gain, double q0, bool on)
+        {
+            string type = t switch { "LSC" or "LS" => "LS", "HSC" or "HS" => "HS", "LP" => "LP", "HP" => "HP", _ => "PK" };
+            double q = type is "LS" or "HS" ? ShelfSlope(q0, gain) : q0;
+            bands.Add(new JsonObject { ["type"] = type, ["f"] = fc, ["q"] = Math.Clamp(q, 0.05, 30), ["gain_db"] = gain, ["on"] = on });
+        }
         if (dsp && d.EqOn)
-            foreach (var b in d.Bands)
-            {
-                string type = b.Type switch { "LSC" => "LS", "HSC" => "HS", "LP" => "LP", "HP" => "HP", _ => "PK" };
-                double q = type is "LS" or "HS" ? ShelfSlope(b.Q, b.Gain) : b.Q;
-                bands.Add(new JsonObject { ["type"] = type, ["f"] = b.Fc, ["q"] = Math.Clamp(q, 0.05, 30), ["gain_db"] = b.Gain, ["on"] = b.On });
-            }
-        var eq = new JsonObject { ["enabled"] = dsp && d.EqOn && bands.Count > 0, ["bands"] = bands };
+            foreach (var b in d.Bands) Band(b.Type, b.Fc, b.Gain, b.Q, b.On);
+        // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
+        double ls = Math.Clamp(d?.Loudness ?? 50, 0, 100) / 100;
+        if (dsp && d.LoudnessOn && ls > 0) { Band("LSC", 100, 8 * ls, 0.7, true); Band("HSC", 10000, 4 * ls, 0.7, true); }
+        var eq = new JsonObject { ["enabled"] = dsp && bands.Count > 0, ["bands"] = bands };
         eq["preamp_db"] = dsp && !d.AutoPreamp ? JsonValue.Create(Math.Min(0, d.PreampDb)) : JsonValue.Create("auto");
         j["eq"] = eq;
         // MIKU's crossfeed feed (direct vs crossfed level in dB) → the mix amount k: k / (1 - k) = 10^(-feed / 20)
@@ -131,6 +135,14 @@ static class SettingsMap
         j["crossfeed"] = new JsonObject
         {
             ["enabled"] = dsp && d.Crossfeed.On, ["fc"] = Math.Clamp(d?.Crossfeed?.Fc ?? 700, 100, 3000), ["amount"] = Math.Clamp(r / (1 + r), 0, 1),
+        };
+        // mono / width, swap, balance, polarity, delay per channel, limiter (Daphne's channel stage)
+        j["channel"] = new JsonObject
+        {
+            ["width"] = dsp ? Math.Clamp(d.Width / 100, 0, 2) : 1.0, ["mono"] = dsp && d.Mono, ["swap"] = dsp && d.Swap,
+            ["balance"] = dsp ? Math.Clamp(d.Balance, -1, 1) : 0.0, ["invert"] = dsp && d.Invert,
+            ["delay_l_ms"] = dsp ? Math.Clamp(d.DelayL, 0, 20) : 0.0, ["delay_r_ms"] = dsp ? Math.Clamp(d.DelayR, 0, 20) : 0.0,
+            ["limiter"] = dsp && d.Limiter,
         };
 
         // volume: digital in the core (also on ASIO); hardware volume is set on the endpoint by the extension (fixed here)

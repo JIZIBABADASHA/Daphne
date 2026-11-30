@@ -26,6 +26,7 @@
 namespace daphne::dsp {
 class Gain;
 class Crossfeed;
+class Channel;
 class Peq;
 class Quantizer;
 }  // namespace daphne::dsp
@@ -104,6 +105,7 @@ private:
     dsp::Gain* gain_ = nullptr;
     dsp::Crossfeed* xf_ = nullptr;
     dsp::Peq* peq_ = nullptr;
+    dsp::Channel* chan_ = nullptr;
     dsp::Quantizer* quant_ = nullptr;
     int64_t clips_taken_ = 0;
 };
