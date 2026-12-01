@@ -12,8 +12,8 @@
 // ramp_ms, whatever the block size, so a switch never steps the output; the identity matrix with no
 // delay and the limiter off copies the input (bit-exact).
 //
-// The delay lines hold up to kMaxDelayMs and are allocated in prepare(); a new delay takes effect at
-// once (the old line content is kept, so it moves the read point, it does not clear the buffer).
+// The delay lines retain recent audio even with the delay set to zero. A live delay change
+// crossfades between read positions once the requested history is available.
 // The limiter keeps every sample at or below its ceiling (-1 dBFS): the gain drops at once to
 // ceiling / peak and comes back with a one-pole release (~60 ms). Both channels share one gain.
 //
@@ -66,12 +66,12 @@ private:
     double ramp_ms_;
     // audio thread only
     double m_[4] = {1, 0, 0, 1}, target_[4] = {1, 0, 0, 1}, step_[4] = {0, 0, 0, 0};
-    int ramp_left_ = 0;
+    int ramp_frames_ = 1, ramp_left_ = 0;
     bool limiter_ = false;
     double lim_ = 1.0, rel_ = 0.0;
     std::vector<double> dl_, dr_;   // delay lines, kMaxDelayMs + 1 frame each
-    int nl_ = 0, nr_ = 0;           // delay in frames
-    int wl_ = 0, wr_ = 0;           // write positions
+    int nl_ = 0, nr_ = 0, next_l_ = 0, next_r_ = 0, want_l_ = 0, want_r_ = 0;
+    int delay_left_ = 0, write_ = 0, history_ = 0;
 };
 
 }  // namespace daphne::dsp
