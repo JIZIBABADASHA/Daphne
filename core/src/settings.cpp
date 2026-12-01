@@ -17,6 +17,7 @@ const EnumTable<OutputApi> kOutputApi = {
     {"wasapi_exclusive", OutputApi::WasapiExclusive}, {"wasapi_shared", OutputApi::WasapiShared}, {"asio", OutputApi::Asio},
     {"coreaudio_exclusive", OutputApi::CoreAudioExclusive}, {"coreaudio_shared", OutputApi::CoreAudioShared}};
 const EnumTable<CoreMode> kCoreMode = {{"pcm", CoreMode::Pcm}, {"dsd", CoreMode::Dsd}};
+const EnumTable<CrossfeedModel> kCrossfeedModel = {{"mix", CrossfeedModel::Mix}, {"bs2b", CrossfeedModel::Bs2b}};
 const EnumTable<DsdMode> kDsdMode = {{"auto", DsdMode::Auto}, {"native", DsdMode::Native}, {"dop", DsdMode::Dop}, {"pcm", DsdMode::Pcm}};
 const EnumTable<FilterPhase> kPhase = {{"linear", FilterPhase::Linear}, {"intermediate", FilterPhase::Intermediate},
                                        {"minimum", FilterPhase::Minimum}, {"custom", FilterPhase::Custom}};
@@ -337,10 +338,11 @@ LoadResult settings_from_json(const json& j) {
     if (auto* o = r.object(j, "filter", "")) read_filter(r, *o, s.filter);
     if (auto* o = r.object(j, "eq", "")) read_eq(r, *o, s.eq);
     if (auto* o = r.object(j, "crossfeed", "")) {
-        r.check_keys(*o, "crossfeed", {"enabled", "fc", "amount"});
+        r.check_keys(*o, "crossfeed", {"enabled", "fc", "amount", "model"});
         r.boolean(*o, "enabled", "crossfeed", s.crossfeed.enabled);
         r.number(*o, "fc", "crossfeed", s.crossfeed.fc, 100.0, 3000.0);
         r.number(*o, "amount", "crossfeed", s.crossfeed.amount, 0.0, 1.0);
+        r.enumeration(*o, "model", "crossfeed", s.crossfeed.model, kCrossfeedModel);
     }
     if (auto* o = r.object(j, "channel", "")) {
         r.check_keys(*o, "channel", {"width", "mono", "swap", "balance", "invert", "delay_l_ms", "delay_r_ms", "limiter"});
@@ -441,7 +443,7 @@ json settings_to_json(const Settings& s) {
           {"apodize", s.filter.apodize},
           {"double_double", s.filter.double_double}}},
         {"eq", {{"enabled", s.eq.enabled}, {"preamp_db", auto_or(s.eq.preamp_db)}, {"bands", bands}}},
-        {"crossfeed", {{"enabled", s.crossfeed.enabled}, {"fc", s.crossfeed.fc}, {"amount", s.crossfeed.amount}}},
+        {"crossfeed", {{"enabled", s.crossfeed.enabled}, {"fc", s.crossfeed.fc}, {"amount", s.crossfeed.amount}, {"model", to_name(kCrossfeedModel, s.crossfeed.model)}}},
         {"channel",
          {{"width", s.channel.width},
           {"mono", s.channel.mono},

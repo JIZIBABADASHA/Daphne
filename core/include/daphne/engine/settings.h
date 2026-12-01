@@ -15,7 +15,7 @@
 //   "eq":      { "enabled": false, "preamp_db": "auto" | -60 .. 24,
 //                "bands": [ { "type": "PK" | "LS" | "HS" | "HP" | "HP24" | "LP" | "LP24" | "NOTCH" | "AP" | "BP",
 //                             "f": Hz, "q": 0.01 .. 100, "gain_db": -30 .. 30, "on": true } ] },
-//   "crossfeed": { "enabled": false, "fc": 100 .. 3000, "amount": 0 .. 1 },
+//   "crossfeed": { "enabled": false, "fc": 100 .. 3000, "amount": 0 .. 1, "model": "mix" | "bs2b" },
 //   "channel": { "width": 0 .. 2, "mono": false, "swap": false, "balance": -1 .. 1, "invert": false,
 //                "delay_l_ms": 0 .. 20, "delay_r_ms": 0 .. 20, "limiter": false },
 //   "stage":   { "lib": "", "bypass": false,          a stage in a shared library (dsp/external.h), "" none
@@ -51,6 +51,7 @@ inline constexpr OutputApi kDefaultOutputApi = OutputApi::WasapiExclusive;
 // pcm: decoded PCM through the filter / resampler to the device; dsd: PCM converted to DSD by the
 // modulator (DSD files are sent directly in both modes when the device takes DSD).
 enum class CoreMode { Pcm, Dsd };
+enum class CrossfeedModel { Mix, Bs2b };
 // DSD output: auto (ASIO native DSD, else DoP), native, dop, pcm (DSD always converted to PCM).
 enum class DsdMode { Auto, Native, Dop, Pcm };
 // Filter phase: partial minimum phase 0 / 0.5 / 1, or phase_custom.
@@ -130,6 +131,9 @@ struct CrossfeedSettings {
     bool enabled = false;
     double fc = 700.0;           // Hz, 100 .. 3000
     double amount = 0.22;        // 0 .. 1
+    // mix: the direct sound (1 - amount) flat; bs2b: Bauer's, the direct sound a shelf that keeps the centre's highs
+    // (dsp/crossfeed.h)
+    CrossfeedModel model = CrossfeedModel::Mix;
 };
 
 // After the EQ: width (0 = mono, 1 = as is, 2 = twice as wide), swap, balance, polarity, a delay per

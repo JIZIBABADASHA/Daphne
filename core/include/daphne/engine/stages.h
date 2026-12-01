@@ -18,11 +18,19 @@ std::vector<dsp::PeqBand> peq_bands(const EqSettings& s);
 // only lowers it), on when enabled with at least one enabled band. room_db: what the gain stage before the EQ
 // already takes off (the digital volume): the automatic preamp lowers only what is left over, as MIKU's own core
 // does, so a boost stays audible while the volume leaves room for it.
-std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db = 0.0);
+// peak_db (optional): the EQ's largest gain with its preamp, dB (0 while it is off).
+std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db = 0.0, double* peak_db = nullptr);
 
 void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s);
 
-void configure_channel(dsp::Channel& c, const ChannelSettings& s);
+// gain: the matrix scaled (width_gain)
+void configure_channel(dsp::Channel& c, const ChannelSettings& s, double gain = 1.0);
+
+// The automatic preamp's share for a width above 1 (a signal opposite in the two channels gains the width itself):
+// with the EQ's preamp automatic, the channel matrix is scaled down by what the level reaching it (the gain stage,
+// eq_peak_db: the EQ's largest gain with its preamp) leaves too little room for, as MIKU's own cores count the width
+// in their clipping protection. 1 with a manual preamp, a width of 1 or below, or room enough.
+double width_gain(const Settings& s, double eq_peak_db);
 
 // The channel stage changes the samples with these settings (a limiter counts: it may lower peaks).
 bool channel_on(const ChannelSettings& s);

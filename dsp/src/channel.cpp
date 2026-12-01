@@ -19,7 +19,7 @@ void Channel::matrix(const ChannelParams& p, double m[4]) {
     if (p.swap) std::swap(r0, r1);
     const double bal = clean(p.balance, -1.0, 1.0, 0.0);
     const double gl = bal > 0 ? 1.0 - bal : 1.0, gr = bal < 0 ? 1.0 + bal : 1.0;
-    const double sign = p.invert ? -1.0 : 1.0;
+    const double sign = (p.invert ? -1.0 : 1.0) * clean(p.gain, 0.0, 1.0, 1.0);
     m[0] = r0[0] * gl * sign, m[1] = r0[1] * gl * sign;
     m[2] = r1[0] * gr * sign, m[3] = r1[1] * gr * sign;
 }
@@ -28,6 +28,7 @@ void Channel::set_params(const ChannelParams& p) {
     auto q = std::make_unique<ChannelParams>(p);
     q->width = clean(p.width, 0.0, 2.0, 1.0);
     q->balance = clean(p.balance, -1.0, 1.0, 0.0);
+    q->gain = clean(p.gain, 0.0, 1.0, 1.0);
     q->delay_l_ms = clean(p.delay_l_ms, 0.0, kMaxDelayMs, 0.0);
     q->delay_r_ms = clean(p.delay_r_ms, 0.0, kMaxDelayMs, 0.0);
     double m[4];

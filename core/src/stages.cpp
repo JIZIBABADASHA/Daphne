@@ -13,22 +13,27 @@ std::vector<dsp::PeqBand> peq_bands(const EqSettings& s) {
     return out;
 }
 
-std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db) {
+std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db, double* peak_db) {
     auto p = std::make_unique<dsp::PeqParams>();
     const auto bands = peq_bands(s);
     p->sections = dsp::design_peq(bands, fs);
     if (p->sections.size() > static_cast<size_t>(dsp::Peq::kMaxSections)) p->sections.resize(dsp::Peq::kMaxSections);
-    double pre = std::min(0.0, dsp::peq_auto_preamp_db(bands, p->sections, fs) + std::max(0.0, room_db));
+    const double need = dsp::peq_auto_preamp_db(bands, p->sections, fs);   // -(the largest gain + 0.2), or 0
+    double pre = std::min(0.0, need + std::max(0.0, room_db));
     if (s.preamp_db) pre = std::min(*s.preamp_db, pre);
     p->preamp = std::pow(10.0, pre / 20.0);
     p->enabled = s.enabled && !p->sections.empty();
+    if (peak_db) *peak_db = p->enabled ? pre + std::max(0.0, -need - 0.2) : 0.0;
     return p;
 }
 
-void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s) { c.set_params(s.enabled, s.amount, s.fc); }
+void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s) {
+    c.set_params(s.enabled, s.amount, s.fc, s.model == CrossfeedModel::Bs2b);
+}
 
-void configure_channel(dsp::Channel& c, const ChannelSettings& s) {
+void configure_channel(dsp::Channel& c, const ChannelSettings& s, double gain) {
     dsp::ChannelParams p;
+    p.gain = gain;
     p.width = s.width, p.mono = s.mono, p.swap = s.swap, p.balance = s.balance, p.invert = s.invert;
     p.delay_l_ms = s.delay_l_ms, p.delay_r_ms = s.delay_r_ms, p.limiter = s.limiter;
     c.set_params(p);
@@ -58,6 +63,13 @@ void configure_stage(dsp::External& e, const Settings& s) {
     // (muted, -100 dB and below: nothing is heard, and the compressor's envelope stays where unmuting finds it)
     p.input_gain = s.volume.mode == VolumeMode::Digital && s.volume.db > -100.0 ? std::pow(10.0, s.volume.db / 20.0) : 1.0;
     e.set_params(p);
+}
+
+double width_gain(const Settings& s, double eq_peak_db) {
+    const double w = s.channel.mono ? 0.0 : std::isnan(s.channel.width) ? 1.0 : std::clamp(s.channel.width, 0.0, 2.0);
+    if (s.eq.preamp_db || w <= 1.0) return 1.0;
+    const double over = gain_db(s) + eq_peak_db + 20.0 * std::log10(w) + 0.1;
+    return over > 0.0 ? std::pow(10.0, -over / 20.0) : 1.0;
 }
 
 bool channel_on(const ChannelSettings& s) {

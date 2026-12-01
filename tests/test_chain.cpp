@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "daphne/engine/chain.h"
+#include "daphne/engine/stages.h"
 
 using namespace daphne;
 
@@ -247,4 +248,33 @@ TEST_CASE("Chain: samples the final quantizer clamps are counted", "[chain]") {
     REQUIRE(b.build(s, source(44100, 2, 24), device(44100, 2, SampleType::Int24In32, 24), 4096, &e));
     b.process(x.data(), 4096, y.data());
     CHECK(b.take_clips() == 0);
+}
+
+TEST_CASE("Chain: the automatic preamp leaves a width above 1 room; width 1 stays the identity", "[chain]") {
+    // a -1 dBFS 1 kHz tone hard left; the largest gain of width w is w (a signal opposite in the two channels)
+    auto peak = [](double width, bool autoPre, double volume_db) {
+        Settings s;
+        s.volume.mode = VolumeMode::Digital;
+        s.volume.db = volume_db;
+        s.channel.width = width;
+        if (!autoPre) s.eq.preamp_db = 0.0;
+        DspChain c;
+        std::string e;
+        REQUIRE(c.build(s, source(48000, 2, 0), device(48000, 2, SampleType::Float64, 64), 4096, &e));
+        std::vector<double> x(2 * 4096), y(2 * 4096);
+        double p = 0;
+        for (int b = 0; b < 12; ++b) {
+            for (int i = 0; i < 4096; ++i) x[2 * i] = 0.8912509381337456 * std::sin(2 * 3.14159265358979323846 * 1000.0 * (b * 4096 + i) / 48000.0), x[2 * i + 1] = 0.0;
+            REQUIRE(c.process(x.data(), 4096, y.data()) == 4096);
+            if (b > 2) for (double v : y) p = std::max(p, std::abs(v));
+        }
+        return 20 * std::log10(p);
+    };
+    CHECK(peak(1.25, true, 0.0) < -1.0);                         // was +0.02 dBFS
+    CHECK(peak(1.5, true, 0.0) < -1.0);                          // was +0.94 dBFS
+    CHECK(peak(1.25, false, 0.0) == Catch::Approx(0.02).margin(0.02));   // a manual preamp: as set
+    CHECK(peak(1.5, true, -6.0) == Catch::Approx(-6.0 - 1.0 + 1.94).margin(0.02));   // the volume already leaves room
+    Settings id;
+    id.channel.width = 1.0;
+    CHECK_FALSE(channel_on(id.channel));
 }

@@ -153,6 +153,7 @@ static class SettingsMap
         j["crossfeed"] = new JsonObject
         {
             ["enabled"] = dsp && d.Crossfeed.On, ["fc"] = Math.Clamp(d?.Crossfeed?.Fc ?? 700, 100, 3000), ["amount"] = Math.Clamp(r / (1 + r), 0, 1),
+            ["model"] = "bs2b",   // Bauer's, as MIKU's own cores: the direct sound a shelf that keeps a centred sound's highs
         };
         // mono / width, swap, balance, polarity, delay per channel, limiter (Daphne's channel stage)
         j["channel"] = new JsonObject

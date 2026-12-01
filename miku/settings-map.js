@@ -182,7 +182,8 @@ function build(host, s, o, t) {
   // MIKU's crossfeed feed (direct vs crossfed level in dB) → the mix amount k: k / (1 - k) = 10^(-feed / 20)
   const cf = d.crossfeed || {};
   const r = Math.pow(10, -(Number.isFinite(+cf.feed) ? +cf.feed : 4.5) / 20);
-  j.crossfeed = { enabled: dsp && !!cf.on, fc: clamp(+cf.fc || 700, 100, 3000), amount: clamp(r / (1 + r), 0, 1) };
+  // (Bauer's bs2b, as MIKU's own cores: the direct sound a shelf that keeps a centred sound's highs)
+  j.crossfeed = { enabled: dsp && !!cf.on, fc: clamp(+cf.fc || 700, 100, 3000), amount: clamp(r / (1 + r), 0, 1), model: 'bs2b' };
   // mono / width, swap, balance, polarity, delay per channel, limiter (Daphne's channel stage)
   j.channel = dsp ? {
     width: clamp(Number.isFinite(+d.width) ? +d.width / 100 : 1, 0, 2), mono: !!d.mono, swap: !!d.swap,

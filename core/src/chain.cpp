@@ -134,13 +134,14 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     xf_ = xf.get();
     add("crossfeed", std::move(xf), frames, rate, ch);
     auto peq = std::make_unique<dsp::Peq>();
-    peq->set_params(make_peq_params(s.eq, rate, -gain_db(s)));   // the volume before it leaves room
+    double eq_peak = 0.0;
+    peq->set_params(make_peq_params(s.eq, rate, -gain_db(s), &eq_peak));   // the volume before it leaves room
     peq_ = peq.get();
     eq_rate_ = rate;
     add("eq", std::move(peq), frames, rate, ch);
     // width / swap / balance / polarity / delay / limiter (stereo; a pass-through otherwise)
     auto chan = std::make_unique<dsp::Channel>();
-    configure_channel(*chan, matrix_part(s.channel, s));
+    configure_channel(*chan, matrix_part(s.channel, s), width_gain(s, eq_peak));
     chan_ = chan.get();
     add("channel", std::move(chan), frames, rate, ch);
     // the host's stage (a shared library, dsp/external.h), then the channel limiter
@@ -197,8 +198,9 @@ bool DspChain::update(const Settings& s) {
     if (st_.empty() || structure_key(s) != key_ || needs_quantizer(s) != quantized_) return false;
     gain_->set_db(gain_db(s));
     configure_crossfeed(*xf_, s.crossfeed);
-    peq_->set_params(make_peq_params(s.eq, eq_rate_, -gain_db(s)));
-    configure_channel(*chan_, matrix_part(s.channel, s));
+    double eq_peak = 0.0;
+    peq_->set_params(make_peq_params(s.eq, eq_rate_, -gain_db(s), &eq_peak));
+    configure_channel(*chan_, matrix_part(s.channel, s), width_gain(s, eq_peak));
     if (stage_) configure_stage(*stage_, s);
     if (lim_) configure_channel(*lim_, limiter_part(s.channel));
     match_->set_mode(s.match.measure, s.match.compare);

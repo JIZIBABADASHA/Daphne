@@ -76,7 +76,7 @@ flowchart TD
 | **Decode** (N1–N3) | dr_wav / dr_flac / minimp3 for WAV, AIFF, FLAC and MP3; FFmpeg for everything else (AAC, ALAC, Opus, …), with MP4 gapless trimming. DSF and DFF (uncompressed) are read natively; the DSF block padding and trailing tags are never played. |
 | **Downmix** (N5) | Multichannel to stereo with the ITU-R BS.775 centre / surround coefficients, plus the LFE at −6 dB (not part of BS.775) and a scale that keeps one full-scale channel from clipping. |
 | **Gain** (N15) | Digital volume plus per-track ReplayGain headroom, in one gliding gain stage. |
-| **Crossfeed** (N16) | Each side gets the other through a one-pole low-pass (100–3000 Hz), so a centred sound keeps its level. |
+| **Crossfeed** (N16) | Each side gets the other through a one-pole low-pass (100–3000 Hz), so a centred sound keeps its level. `"model": "bs2b"`: Bauer's bs2b (the direct sound a shelf that keeps a centred sound's highs), as MIKU's own crossfeed. |
 | **Parametric EQ** (N17) | Peaking, shelving, low- and high-pass biquads at the source rate, with an automatic preamp. Changes glide or crossfade. |
 | **Resampler** (N6–N8) | Integer-ratio polyphase FIR upsampling to 2x, the family maximum, or a fixed rate. Taps from 16 to 1,048,576; phase from linear (α 0) to minimum (α 1); apodizing removes the recording's own ringing (pass band to 0.4535 fs, i.e. 20 kHz at 44.1 kHz). |
 | **Modulator** (N18–N19) | The same filter upsamples to 705.6 / 768 kHz, a limiter keeps the input at 0.85 of the loop's stable maximum, and the 1-bit loop runs at 44.1 kHz × 64 … 1024 (one thread per channel). |

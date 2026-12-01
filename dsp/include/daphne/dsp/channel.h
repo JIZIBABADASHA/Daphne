@@ -36,6 +36,9 @@ struct ChannelParams {
     bool invert = false;
     double delay_l_ms = 0.0, delay_r_ms = 0.0;   // 0 .. kMaxDelayMs
     bool limiter = false;
+    // the whole matrix scaled (0 .. 1): the room the automatic preamp leaves a width above 1, whose largest gain is
+    // the width itself (a signal opposite in the two channels); 1 at width 1 or below keeps the identity
+    double gain = 1.0;
 };
 
 class Channel final : public Block {

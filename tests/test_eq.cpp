@@ -281,3 +281,47 @@ TEST_CASE("Crossfeed: on / off, amount and fc changes ramp without a step; off i
     }
     CHECK(ya == yb);
 }
+
+TEST_CASE("Crossfeed bs2b: MIKU's own crossfeed (Bauer), the centre's highs kept", "[crossfeed]") {
+    // MIKU's bs2b (windows/Audio/Dsp.cs Crossfeed, dsp-worklet.js), fc 700 Hz, feed 4.5 dB, at 48 kHz
+    constexpr int kRate = 48000, kN = kRate;
+    constexpr double kPi = 3.14159265358979323846, fc = 700.0, feed = 4.5;
+    const double gbLo = feed * -5 / 6 - 3, gbHi = feed / 6 - 3, gLo = std::pow(10, gbLo / 20), gHi = 1 - std::pow(10, gbHi / 20);
+    const double fcHi = fc * std::pow(2, (gbLo - 20 * std::log10(gHi)) / 12);
+    double x = std::exp(-2 * kPi * fc / kRate);
+    const double b1Lo = x, a0Lo = gLo * (1 - x);
+    x = std::exp(-2 * kPi * fcHi / kRate);
+    const double b1Hi = x, a0Hi = 1 - gHi * (1 - x), a1Hi = -x, gain = 1 / (1 - gHi + gLo);
+    const double r = std::pow(10, -feed / 20);
+    Crossfeed c;
+    c.prepare({kRate, 2, kN});
+    c.set_params(true, r / (1 + r), fc, true);
+    c.reset();
+    std::vector<double> in(2 * kN), y(2 * kN);
+    for (int i = 0; i < kN; ++i) in[2 * i] = 0.5 * std::sin(0.013 * i) + 0.2 * std::sin(0.71 * i), in[2 * i + 1] = 0.4 * std::cos(0.37 * i);
+    c.process(in.data(), kN, y.data());
+    double loL = 0, loR = 0, hiL = 0, hiR = 0, inL = 0, inR = 0, worst = 0;
+    for (int i = 0; i < kN; ++i) {
+        const double l = in[2 * i], rr = in[2 * i + 1];
+        loL = a0Lo * l + b1Lo * loL; loR = a0Lo * rr + b1Lo * loR;
+        hiL = a0Hi * l + a1Hi * inL + b1Hi * hiL; hiR = a0Hi * rr + a1Hi * inR + b1Hi * hiR;
+        inL = l; inR = rr;
+        worst = std::max({worst, std::abs((hiL + loR) * gain - y[2 * i]), std::abs((hiR + loL) * gain - y[2 * i + 1])});
+    }
+    CHECK(worst < 1e-12);
+    // a centred 4 kHz tone: -1.8 dB (the mix: -3.7 dB)
+    auto centre = [&](bool bs2b) {
+        Crossfeed m;
+        m.prepare({kRate, 2, kN});
+        m.set_params(true, r / (1 + r), fc, bs2b);
+        m.reset();
+        std::vector<double> s(2 * kN), o(2 * kN);
+        for (int i = 0; i < kN; ++i) s[2 * i] = s[2 * i + 1] = std::sin(2 * kPi * 4000.0 * i / kRate);
+        m.process(s.data(), kN, o.data());
+        double peak = 0;
+        for (int i = kN / 2; i < kN; ++i) peak = std::max(peak, std::abs(o[2 * i]));
+        return db(peak);
+    };
+    CHECK(centre(true) == Catch::Approx(-1.75).margin(0.1));
+    CHECK(centre(false) == Catch::Approx(-3.68).margin(0.1));
+}
