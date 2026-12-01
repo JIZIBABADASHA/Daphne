@@ -83,6 +83,25 @@ TEST_CASE("Channel: a delay per channel", "[channel]") {
     for (int i = 0; i < 480; ++i) REQUIRE(o[2 * i + 1] == in[2 * i + 1]);
 }
 
+TEST_CASE("Channel: a live delay change keeps both channels audible", "[channel]") {
+    constexpr int frames = 1024;
+    Channel c;
+    c.prepare({48000, 2, frames});
+    std::vector<double> in(2 * frames, 0.5), out(2 * frames);
+    c.process(in.data(), 16, out.data());
+    ChannelParams p;
+    p.delay_l_ms = 20.0;
+    c.set_params(p);
+    for (int block = 0; block < 2; ++block) {
+        c.process(in.data(), frames, out.data());
+        CHECK(out == in);
+    }
+    c.set_params({});
+    c.process(in.data(), frames, out.data());
+    CHECK(out == in);
+    CHECK(c.is_identity());
+}
+
 TEST_CASE("Channel: the limiter keeps peaks at -1 dBFS", "[channel]") {
     std::vector<double> in(2 * 4800);
     for (int i = 0; i < 4800; ++i) in[2 * i] = in[2 * i + 1] = 1.5 * std::sin(0.03 * i);
@@ -94,6 +113,20 @@ TEST_CASE("Channel: the limiter keeps peaks at -1 dBFS", "[channel]") {
     c.set_params(p);
     c.prepare({48000, 2, 16});
     CHECK_FALSE(c.is_identity());
+}
+
+TEST_CASE("Channel: disabling the limiter releases gain smoothly", "[channel]") {
+    Channel c;
+    ChannelParams p;
+    p.limiter = true;
+    c.set_params(p);
+    c.prepare({48000, 2, 16});
+    std::vector<double> in(32, 0.99), out(32);
+    c.process(in.data(), 16, out.data());
+    c.set_params({});
+    c.process(in.data(), 16, out.data());
+    CHECK(out[0] == Catch::Approx(Channel::kCeiling).margin(0.0001));
+    CHECK(out.back() > out.front());
 }
 
 TEST_CASE("Channel: a change ramps instead of stepping", "[channel]") {
