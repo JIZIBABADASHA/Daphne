@@ -13,12 +13,12 @@ std::vector<dsp::PeqBand> peq_bands(const EqSettings& s) {
     return out;
 }
 
-std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs) {
+std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db) {
     auto p = std::make_unique<dsp::PeqParams>();
     const auto bands = peq_bands(s);
     p->sections = dsp::design_peq(bands, fs);
     if (p->sections.size() > static_cast<size_t>(dsp::Peq::kMaxSections)) p->sections.resize(dsp::Peq::kMaxSections);
-    double pre = dsp::peq_auto_preamp_db(bands, p->sections, fs);
+    double pre = std::min(0.0, dsp::peq_auto_preamp_db(bands, p->sections, fs) + std::max(0.0, room_db));
     if (s.preamp_db) pre = std::min(*s.preamp_db, pre);
     p->preamp = std::pow(10.0, pre / 20.0);
     p->enabled = s.enabled && !p->sections.empty();

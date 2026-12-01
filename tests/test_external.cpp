@@ -169,13 +169,25 @@ TEST_CASE("Chain: a bypassed stage keeps a fitting source bit-perfect", "[extern
     DspChain c;
     std::string e;
     REQUIRE(c.build(s, src16(), dev24(), 1024, &e));
-    CHECK(c.stages() == std::vector<std::string>{"stage"});   // no quantizer: the samples come out as they went in
+    // no quantizer: the samples come out as they went in; the bypassed stage is not listed as DSP (bit-perfect)
+    CHECK(c.stages().empty());
+    CHECK(c.transparent());
     std::vector<double> x(2 * 1024), y(2 * 1024);
     for (size_t i = 0; i < x.size(); ++i) x[i] = std::round(std::sin(0.01 * double(i)) * 32767.0) / 32768.0;
     REQUIRE(c.process(x.data(), 1024, y.data()) == 1024);
     for (size_t i = 0; i + 2 * 64 < x.size(); ++i) REQUIRE(y[i + 2 * 64] == x[i]);
     // the stage on again: the samples change, a quantizer is needed: another chain
     Settings t = s;
+    {   // on, but nothing switched on in it: still nothing to do
+        DspChain d;
+        Settings u = s;
+        u.stage.bypass = false;
+        REQUIRE(d.build(u, src16(), dev24(), 1024, &e));
+        CHECK(d.stages() == std::vector<std::string>{"quantizer"});   // (the settings ask for one: the stage is on)
+        u.stage.comp = true;
+        d.update(u);
+        CHECK(d.stages() == std::vector<std::string>{"stage", "quantizer"});
+    }
     t.stage.bypass = false;
     CHECK_FALSE(c.update(t));
 }

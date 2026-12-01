@@ -123,6 +123,8 @@ void External::prepare(const Format& in) {
 }
 
 void External::set_params(const ExternalParams& p) {
+    idle_.store(p.bypass || (p.bands.empty() && p.linear.empty() && p.ir_path.empty() && !p.comp && !(p.space && !p.hrtf_path.empty())),
+                std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> l(m_);
         pending_ = std::make_unique<ExternalParams>(p);

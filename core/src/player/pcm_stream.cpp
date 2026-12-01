@@ -284,10 +284,12 @@ bool Player::Impl::open_at_rates(int64_t from, std::string* error) {
         tmp_n = dsp;
         io.bytes.assign(dsdenc ? dsdenc->max_bytes(cur->max_output_frames()) : static_cast<size_t>(cur->max_output_frames()) * io.block, 0);
         // a live source is read 10 ms at a time into a short ring: its delay is the live decoder's jitter
-        // buffer, not the player's (N4); a file reads whole chunks into about 0.5 s
+        // buffer, not the player's (N4); a file reads whole chunks into a ring kept short too (a chunk over a device
+        // buffer, at least 150 ms: a DSP change is heard that much later), the whole ring after an underrun
         const bool live = is_live_path(cur_path);
         read_frames = live ? std::clamp(src.rate / 100, 64, kChunk) : kChunk;
-        io.limit = live ? io.live_limit(rep.device.frame_rate()) : 0;
+        io.limit = live ? io.live_limit(rep.device.frame_rate()) : io.play_limit(rep.device.frame_rate());
+        io.underruns_seen = io.dev->stats().underruns.load();
         // what the refill after a seek (a resume) takes from the live decoder at once: the ring up to its
         // limit plus a read, so the decoder holds its target once the ring is full (the prefill reads the
         // silence the decoder returns until it primes)

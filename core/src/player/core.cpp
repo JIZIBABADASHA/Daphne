@@ -458,6 +458,7 @@ void Player::Impl::loop(Stream& st) {
             ok = false;
             break;
         }
+        if (io.lengthen_on_underrun()) event("ring: an underrun, so the ring fills to its whole capacity from now on (a DSP change is heard later)");
         const int64_t t_upkeep = lap();
         if (t_poll + t_decode + t_push + t_upkeep >= kStallMs) {
             const int rate = rep.device.frame_rate();

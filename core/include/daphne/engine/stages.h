@@ -15,8 +15,10 @@ namespace daphne {
 std::vector<dsp::PeqBand> peq_bands(const EqSettings& s);
 
 // EQ parameters for the rate the EQ runs at: the sections, the automatic preamp (a manual one
-// only lowers it), on when enabled with at least one enabled band.
-std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs);
+// only lowers it), on when enabled with at least one enabled band. room_db: what the gain stage before the EQ
+// already takes off (the digital volume): the automatic preamp lowers only what is left over, as MIKU's own core
+// does, so a boost stays audible while the volume leaves room for it.
+std::unique_ptr<dsp::PeqParams> make_peq_params(const EqSettings& s, double fs, double room_db = 0.0);
 
 void configure_crossfeed(dsp::Crossfeed& c, const CrossfeedSettings& s);
 

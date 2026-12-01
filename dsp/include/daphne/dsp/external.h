@@ -71,7 +71,9 @@ public:
     int process(const double* in, int frames, double* out) override;
     int latency_frames() const override;
     void reset() override;
-    bool is_identity() const override { return stage_ == nullptr; }
+    // nothing to do (bypassed, or nothing switched on): the input as it is, at the same delay, so the host's report
+    // lists no DSP and keeps bit-perfect
+    bool is_identity() const override { return stage_ == nullptr || idle_.load(std::memory_order_relaxed); }
 
     // Why the library or its settings failed ("" when they did not); any thread.
     std::string error() const;
@@ -94,6 +96,7 @@ private:
     std::unique_ptr<ExternalParams> pending_;
     bool quit_ = false;
     std::string error_;
+    std::atomic<bool> idle_{false};   // the newest parameters do nothing (set_params)
     std::thread thread_;
 };
 

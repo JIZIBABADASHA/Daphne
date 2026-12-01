@@ -134,7 +134,7 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     xf_ = xf.get();
     add("crossfeed", std::move(xf), frames, rate, ch);
     auto peq = std::make_unique<dsp::Peq>();
-    peq->set_params(make_peq_params(s.eq, rate));
+    peq->set_params(make_peq_params(s.eq, rate, -gain_db(s)));   // the volume before it leaves room
     peq_ = peq.get();
     eq_rate_ = rate;
     add("eq", std::move(peq), frames, rate, ch);
@@ -197,7 +197,7 @@ bool DspChain::update(const Settings& s) {
     if (st_.empty() || structure_key(s) != key_ || needs_quantizer(s) != quantized_) return false;
     gain_->set_db(gain_db(s));
     configure_crossfeed(*xf_, s.crossfeed);
-    peq_->set_params(make_peq_params(s.eq, eq_rate_));
+    peq_->set_params(make_peq_params(s.eq, eq_rate_, -gain_db(s)));
     configure_channel(*chan_, matrix_part(s.channel, s));
     if (stage_) configure_stage(*stage_, s);
     if (lim_) configure_channel(*lim_, limiter_part(s.channel));

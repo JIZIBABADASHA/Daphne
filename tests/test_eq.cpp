@@ -101,6 +101,13 @@ TEST_CASE("EQ automatic preamp: response peak + overshoot + 0.2 dB, manual only 
     CHECK(db(daphne::make_peq_params(e, fs)->preamp) == Catch::Approx(-10.0));
     e.preamp_db = -2.0;   // above the automatic one: the automatic one stays
     CHECK(db(daphne::make_peq_params(e, fs)->preamp) == Catch::Approx(-6.2).margin(0.01));
+    // the digital volume before the EQ leaves room: the automatic preamp lowers only what is left over
+    e.preamp_db.reset();
+    CHECK(db(daphne::make_peq_params(e, fs, 10.0)->preamp) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(db(daphne::make_peq_params(e, fs, 4.0)->preamp) == Catch::Approx(-2.2).margin(0.01));
+    CHECK(db(daphne::make_peq_params(e, fs, -3.0)->preamp) == Catch::Approx(-6.2).margin(0.01));   // a gain: no room
+    e.preamp_db = -8.0;   // a manual one still goes lower
+    CHECK(db(daphne::make_peq_params(e, fs, 10.0)->preamp) == Catch::Approx(-8.0));
     e.bands[0].on = false;
     CHECK_FALSE(daphne::make_peq_params(e, fs)->enabled);
 }

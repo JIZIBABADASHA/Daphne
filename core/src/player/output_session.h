@@ -39,6 +39,27 @@ public:
     size_t live_limit(int frame_rate) const {
         return std::max(static_cast<size_t>(frame_rate) * block / 20, static_cast<size_t>(dev->buffer_frames()) * 2 * block);
     }
+    // a file: what the ring holds is also how late a change of the DSP settings is heard (they apply where the ring
+    // is filled), so it is kept short: a chunk on top of a device buffer, at least 150 ms. An underrun (the processing
+    // fell behind) gives the ring its whole capacity (about 0.5 s) for the rest of the session (lengthen_on_underrun)
+    bool long_ring = false;
+    int64_t underruns_seen = 0;
+    size_t play_limit(int frame_rate) const {
+        if (long_ring) return 0;
+        const size_t buf = static_cast<size_t>(dev->buffer_frames()) * block;
+        return std::max(static_cast<size_t>(frame_rate) * block * 3 / 20, bytes.size() + buf);
+    }
+    // After an underrun while a file plays on a short ring: the whole ring from now on. True when it was lengthened.
+    bool lengthen_on_underrun() {
+        if (!dev || !ring) return false;
+        const int64_t u = dev->stats().underruns.load();
+        if (u <= underruns_seen) return false;
+        underruns_seen = u;
+        if (long_ring || chunk || !limit) return false;   // live (its own short ring) or already the whole ring
+        long_ring = true;
+        limit = 0;
+        return true;
+    }
     // what the prefill and refill loops wait room for
     size_t chunk_bytes() const { return chunk ? std::min(chunk, bytes.size()) : bytes.size(); }
     // Room in the ring up to the limit.

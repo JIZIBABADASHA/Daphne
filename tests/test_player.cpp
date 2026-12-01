@@ -402,7 +402,7 @@ private:
 }  // namespace
 
 TEST_CASE("Player: a seek while the next track is decoded ahead goes back into this one", "[player]") {
-    // the decoder moves on to the next track about 0.5 s (the ring) before it is heard. A seek then is in this track:
+    // the decoder moves on to the next track a ring's worth (at least 150 ms) before it is heard. A seek then is in this track:
     // it opens it again and plays it from there (before, the seek landed in the next track). When it cannot be opened
     // again (the file went away), the playback fails instead of playing the next track at that position.
     for (const bool gone : {false, true}) {
@@ -431,8 +431,8 @@ TEST_CASE("Player: a seek while the next track is decoded ahead goes back into t
         while (!a_read && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5))
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         REQUIRE(a_read);
-        sleep_s(0.02);   // the decoder has moved on to "b"; "a" is still heard for about the ring's 0.5 s
-        REQUIRE(r.player->position_seconds() < 1.8);
+        sleep_s(0.02);   // the decoder has moved on to "b"; "a" is still heard for what the ring holds (at least 150 ms)
+        REQUIRE(r.player->position_seconds() < 1.95);
         a_gone = gone;
         const size_t before = r.dev->samples32().size() / 2;   // frames played before the seek
         r.player->seek(0.5);
@@ -511,6 +511,35 @@ TEST_CASE("Player: a volume change is applied in place", "[player]") {
     float peak = 0;
     for (size_t i = y.size() - 2 * 22050; i < y.size() - 2 * 2000; ++i) peak = std::max(peak, std::abs(y[i]));
     CHECK(peak == Catch::Approx(0.25).margin(0.002));
+}
+
+TEST_CASE("Player: a file's ring is short, so a change applied in place is heard soon", "[player]") {
+    // the change applies where the ring is filled: what the ring holds is how late it is heard. A file's ring is kept
+    // at a chunk over a device buffer (at least 150 ms), not the whole ring (0.74 s here)
+    Rig r;
+    use_float_device(*r.dev);
+    r.dev->speed = 1.0;
+    r.sources["sine"] = sine(44100, 1000.0, 2.5);
+    Settings s;
+    s.volume.mode = VolumeMode::Digital;
+    REQUIRE(r.start("sine", s));
+    sleep_s(1.0);
+    const double heard = r.player->position_seconds();
+    s.volume.db = -20.0 * std::log10(2.0);   // 0.5 → 0.25
+    r.player->apply(s, OutputChoice{});
+    r.finish();
+    CHECK_FALSE(r.saw("ring: an underrun"));
+    const auto y = r.dev->samples_f32();
+    // the first millisecond (a period of the sine) after the change whose peak is down
+    size_t at = static_cast<size_t>(heard * 44100);
+    for (; at + 44 < y.size() / 2; at += 44) {
+        float peak = 0;
+        for (size_t i = at; i < at + 44; ++i) peak = std::max(peak, std::abs(y[2 * i]));
+        if (peak < 0.4f) break;
+    }
+    const double late = static_cast<double>(at) / 44100 - heard;
+    INFO("heard " << late << " s after the change");
+    CHECK(late < 0.4);
 }
 
 TEST_CASE("Player: a new filter is built in the background and crossfaded in", "[player]") {
@@ -1163,6 +1192,7 @@ TEST_CASE("Player: a disk that stalls during playback is not heard while the rea
         const auto y = r.dev->samples_f32();
         REQUIRE(y.size() / 2 >= 44100u * 4);
         *gap = longest_quiet(y, 2, 100, 44100 * 4 - 100);
+        if (rep.underruns > 0) CHECK(r.saw("ring: an underrun"));   // the ring is lengthened after it
         UNSCOPED_INFO("window " << window << ": longest gap " << *gap << " frames, " << rep.underruns << " underruns");
         return rep.underruns;
     };
