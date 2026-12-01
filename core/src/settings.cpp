@@ -307,8 +307,8 @@ LoadResult settings_from_json(const json& j) {
         return res;
     }
     Settings& s = res.settings;
-    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "channel", "stage", "volume", "headroom_db", "dsd_modulator",
-                         "design"});
+    r.check_keys(j, "", {"version", "output", "core", "filter", "eq", "crossfeed", "channel", "stage", "match", "volume", "headroom_db",
+                         "dsd_modulator", "design"});
     int version = kSettingsVersion;
     r.integer(j, "version", "", version, 1, 1000);
     if (version > kSettingsVersion)
@@ -337,6 +337,11 @@ LoadResult settings_from_json(const json& j) {
         r.boolean(*o, "limiter", "channel", s.channel.limiter);
     }
     if (auto* o = r.object(j, "stage", "")) read_stage(r, *o, s.stage);
+    if (auto* o = r.object(j, "match", "")) {
+        r.check_keys(*o, "match", {"measure", "compare"});
+        r.boolean(*o, "measure", "match", s.match.measure);
+        r.boolean(*o, "compare", "match", s.match.compare);
+    }
     if (auto* o = r.object(j, "volume", "")) {
         r.check_keys(*o, "volume", {"mode", "db"});
         r.enumeration(*o, "mode", "volume", s.volume.mode, kVolumeMode);
@@ -427,6 +432,7 @@ json settings_to_json(const Settings& s) {
           {"delay_r_ms", s.channel.delay_r_ms},
           {"limiter", s.channel.limiter}}},
         {"stage", stage_json(s.stage)},
+        {"match", {{"measure", s.match.measure}, {"compare", s.match.compare}}},
         {"volume", {{"mode", to_name(kVolumeMode, s.volume.mode)}, {"db", s.volume.db}}},
         {"headroom_db", s.headroom_db},
         {"dsd_modulator", {{"order", s.modulator.order}, {"osr", s.modulator.osr}}},

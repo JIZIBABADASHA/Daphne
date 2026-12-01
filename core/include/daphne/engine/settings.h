@@ -166,6 +166,13 @@ struct StageSettings {
     bool auto_preamp = true;
 };
 
+// The host's "hold to hear the original": measure follows the loudness of what goes into the processing and of what
+// comes out of it (K-weighted, ~3 s); compare plays the input at their ratio (dsp/match.h)
+struct MatchSettings {
+    bool measure = false;
+    bool compare = false;
+};
+
 struct VolumeSettings {
     VolumeMode mode = VolumeMode::Fixed;
     double db = 0.0;
@@ -191,6 +198,7 @@ struct Settings {
     CrossfeedSettings crossfeed;
     ChannelSettings channel;
     StageSettings stage;
+    MatchSettings match;
     VolumeSettings volume;
     double headroom_db = 0.0;    // per-track gain (ReplayGain) before the processing chain
     ModulatorSettings modulator;

@@ -19,6 +19,7 @@ add_executable(daphne_tests
     test_fma.cpp
     test_gain.cpp
     test_live.cpp
+    test_match.cpp
     test_modulator.cpp
     test_output_format.cpp
     test_player.cpp

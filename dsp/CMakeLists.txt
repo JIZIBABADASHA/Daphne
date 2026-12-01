@@ -4,6 +4,7 @@ add_library(daphne_dsp STATIC
     src/dd_conv.cpp
     src/fma.cpp
     src/channel.cpp
+    src/match.cpp
     src/crossfeed.cpp
     src/downmix.cpp
     src/eq.cpp

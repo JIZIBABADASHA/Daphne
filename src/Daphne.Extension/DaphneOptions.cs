@@ -116,7 +116,10 @@ static class SettingsMap
 
         // MIKU's DSP: EQ (with loudness as two more shelves), crossfeed and the channel tools run in Daphne
         var d = s.Dsp;
-        bool dsp = d != null && d.Enabled;
+        // Compare: MIKU's "hold to hear the original": the processing off for the moment (the stage in bypass, its
+        // settings kept so nothing is rebuilt), the original played at the processed sound's loudness (Daphne's "match")
+        bool cmp = d != null && d.Enabled && d.Compare;
+        bool dsp = d != null && d.Enabled && !cmp;
         var bands = new JsonArray();
         void Band(string t, double fc, double gain, double q0, bool on)
         {
@@ -132,10 +135,10 @@ static class SettingsMap
         bool staged = !string.IsNullOrEmpty(lib) && File.Exists(lib);
         bool eqToStage = staged && sp.TakesHostEq;
         var linear = new JsonArray();
-        if (dsp && d.EqOn)
+        if ((dsp || cmp) && d.EqOn)
             foreach (var b in d.Bands)
             {
-                if (!eqToStage) Band(b.Type, b.Fc, b.Gain, b.Q, b.On);
+                if (!eqToStage) { if (dsp) Band(b.Type, b.Fc, b.Gain, b.Q, b.On); }
                 else if (b.On && ((b.Type ?? "PK").ToUpperInvariant() is "LP" or "LPQ" or "HP" or "HPQ" || Math.Abs(b.Gain) >= 1e-6))
                     linear.Add(StageBand(b.Type, b.Fc, b.Gain, b.Q, null));
             }
@@ -161,6 +164,7 @@ static class SettingsMap
         };
 
         if (staged) j["stage"] = Stage(lib, sp.NativeSettings, linear, dsp);
+        j["match"] = new JsonObject { ["measure"] = dsp, ["compare"] = cmp };
 
         // volume: digital in the core (also on ASIO); hardware volume is set on the endpoint by the extension (fixed here)
         bool digital = s.VolumeMode == "digital" && !hardwareVolume;

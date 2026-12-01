@@ -141,7 +141,10 @@ function build(host, s, o, t) {
 
   // MIKU's DSP: EQ (with loudness as two more shelves), crossfeed and the channel tools run in Daphne
   const d = s.dsp || {};
-  const dsp = !!d.enabled;
+  // compare: MIKU's "hold to hear the original": the processing off for the moment (the stage in bypass, its settings
+  // kept so nothing is rebuilt), the original played at the processed sound's loudness (Daphne's "match")
+  const cmp = !!(d.enabled && d.compare);
+  const dsp = !!d.enabled && !cmp;
   const bands = [];
   const band = b => {
     const type = bandType(b.type);
@@ -154,9 +157,9 @@ function build(host, s, o, t) {
   const st = host.dspStage || null;
   const staged = !!(st && st.lib), eqToStage = staged && !!st.takesEq, linear = [];
   const isLpHp = t => ['LP', 'LPQ', 'HP', 'HPQ'].includes(String(t || 'PK').toUpperCase());
-  if (dsp && d.eqOn)
+  if ((dsp || cmp) && d.eqOn)
     for (const b of d.bands || []) {
-      if (!eqToStage) band(b);
+      if (!eqToStage) { if (dsp) band(b); }
       else if (b.on !== false && (isLpHp(b.type) || Math.abs(+b.gain || 0) >= 1e-6)) linear.push(stageBand(b));
     }
   // loudness: MIKU's own shelves (Dsp.cs LoudnessBands): up to +8 dB at 100 Hz and +4 dB at 10 kHz
@@ -175,6 +178,7 @@ function build(host, s, o, t) {
   } : { width: 1, mono: false, swap: false, balance: 0, invert: false, delay_l_ms: 0, delay_r_ms: 0, limiter: false };
 
   if (staged) j.stage = stageOf(st, linear, dsp);
+  j.match = { measure: dsp, compare: cmp };
 
   const digital = volumeModeOf(s) === 'digital';
   const db = s.muted ? -120 : clamp(+s.volumeDb || 0, -120, 0);

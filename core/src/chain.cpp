@@ -8,6 +8,7 @@
 #include "daphne/dsp/external.h"
 #include "daphne/dsp/gain.h"
 #include "daphne/dsp/limiter.h"
+#include "daphne/dsp/match.h"
 #include "daphne/dsp/modulator.h"
 #include "daphne/dsp/quantizer.h"
 #include "daphne/dsp/resampler.h"
@@ -25,7 +26,8 @@ bool eq_on(const EqSettings& e) {
 // gain, crossfeed, EQ, the channel stage and the host's stage pass samples through unchanged with these settings
 // (the host's stage in bypass gives its input's samples, only later)
 bool level_stages_identity(const Settings& s) {
-    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !channel_on(s.channel) && (s.stage.lib.empty() || s.stage.bypass);
+    return gain_db(s) == 0.0 && !s.crossfeed.enabled && !eq_on(s.eq) && !channel_on(s.channel) && (s.stage.lib.empty() || s.stage.bypass) &&
+           !s.match.compare;
 }
 
 // With the host's stage the channel limiter moves after it (the stage sits between the channel delays and
@@ -61,6 +63,7 @@ std::string DspChain::structure_key(const Settings& s) {
     k.channel = {};
     k.stage = {};
     k.stage.lib = s.stage.lib;   // another library (or none): another chain; its settings change in place
+    k.match = {};
     k.volume = {};
     k.headroom_db = 0.0;
     k.design = {};
@@ -91,7 +94,9 @@ void DspChain::add(std::string name, std::unique_ptr<dsp::Block> b, int& frames,
 
 bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat& dev, int chunk, std::string* error) {
     st_.clear();
-    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, chan_ = nullptr, stage_ = nullptr, lim_ = nullptr, quant_ = nullptr;
+    gain_ = nullptr, xf_ = nullptr, peq_ = nullptr, chan_ = nullptr, stage_ = nullptr, lim_ = nullptr, quant_ = nullptr, match_out_ = nullptr;
+    match_ = std::make_shared<dsp::MatchState>();
+    match_->set_mode(s.match.measure, s.match.compare);
     clips_taken_ = 0;
     src_ = src;
     dev_ = dev;
@@ -123,6 +128,7 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     auto gain = std::make_unique<dsp::Gain>(gain_db(s));
     gain_ = gain.get();
     add("volume", std::move(gain), frames, rate, ch);
+    add("match in", std::make_unique<dsp::MatchIn>(match_), frames, rate, ch);
     auto xf = std::make_unique<dsp::Crossfeed>();
     configure_crossfeed(*xf, s.crossfeed);
     xf_ = xf.get();
@@ -148,6 +154,9 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
         lim_ = lim.get();
         add("limiter", std::move(lim), frames, rate, ch);
     }
+    auto mo = std::make_unique<dsp::MatchOut>(match_);
+    match_out_ = mo.get();
+    add("match out", std::move(mo), frames, rate, ch);
 
     // 4. upsampling: to the device (pcm) or to the modulator's input rate (dsd), the same filter
     if (dev.rate != rate || s.filter.apodize)
@@ -157,7 +166,7 @@ bool DspChain::build(const Settings& s, const AudioInfo& src, const DeviceFormat
     // the stages other than gain / crossfeed / EQ / channel / the host's stage pass samples through
     pre_transparent_ = std::all_of(st_.begin(), st_.end(), [&](const Stage& x) {
         const dsp::Block* b = x.block.get();
-        return b == gain_ || b == xf_ || b == peq_ || b == chan_ || b == stage_ || b == lim_ || b->is_identity();
+        return b == gain_ || b == xf_ || b == peq_ || b == chan_ || b == stage_ || b == lim_ || b == match_out_ || b->is_identity();
     });
 
     // 5. DSD file converted to PCM (+6 dB): peaks above the SACD reference are limited, not clipped
@@ -192,6 +201,7 @@ bool DspChain::update(const Settings& s) {
     configure_channel(*chan_, matrix_part(s.channel, s));
     if (stage_) configure_stage(*stage_, s);
     if (lim_) configure_channel(*lim_, limiter_part(s.channel));
+    match_->set_mode(s.match.measure, s.match.compare);
     return true;
 }
 
