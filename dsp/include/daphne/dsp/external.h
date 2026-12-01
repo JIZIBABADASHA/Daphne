@@ -34,8 +34,9 @@
 namespace daphne::dsp {
 
 struct ExternalBand {
-    int type = 0;            // 0 peak, 1 low shelf, 2 high shelf, 3 low pass, 4 high pass (Q for the shelves too)
-    int ch = 0;              // 0 left, 1 right, 2 mid, 3 side (bands; the linear-phase ones are on both)
+    int type = 0;            // 0 peak, 1 low shelf, 2 high shelf, 3 low pass, 4 high pass (Q for the shelves too);
+                             // bands also 5 notch, 6 band-pass, 7 tilt, 8 / 9 low / high pass of slope q dB / octave
+    int ch = 0;              // 0 left, 1 right, 2 mid, 3 side, 4 both (bands; the linear-phase ones are on both)
     double freq = 1000.0, gain_db = 0.0, q = 0.7071;
 };
 

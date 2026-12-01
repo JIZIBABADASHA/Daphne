@@ -180,6 +180,21 @@ TEST_CASE("Chain: a bypassed stage keeps a fitting source bit-perfect", "[extern
     CHECK_FALSE(c.update(t));
 }
 
+TEST_CASE("Settings: the stage's pro EQ band types and both-channel bands", "[external]") {
+    const auto r = settings_from_string(R"({"stage":{"lib":"x","bands":[
+        {"type":"LPN","f":8000,"q":48,"gain_db":0,"ch":"LR"},{"type":"NOTCH","f":50,"q":8,"gain_db":0,"ch":"L"},
+        {"type":"BP","f":1000,"q":1,"gain_db":0,"ch":"S"},{"type":"TILT","f":1000,"q":0.5,"gain_db":3,"ch":"M"}]}})");
+    REQUIRE(r.ok());
+    CHECK(r.diagnostics.empty());
+    REQUIRE(r.settings.stage.bands.size() == 4);
+    CHECK(r.settings.stage.bands[0].type == "LPN");
+    CHECK(r.settings.stage.bands[0].q == 48.0);
+    CHECK(r.settings.stage.bands[0].ch == "LR");
+    // the linear-phase list keeps the basic types
+    const auto bad = settings_from_string(R"({"stage":{"lib":"x","linear":[{"type":"NOTCH","f":50,"q":8,"gain_db":0}]}})");
+    CHECK_FALSE(bad.diagnostics.empty());
+}
+
 TEST_CASE("Settings: the stage as MIKU's adapters write it", "[external]") {
     // src/Daphne.Extension/DaphneOptions.cs Stage() and miku/settings-map.js stageOf()
     const auto r = settings_from_string(R"({"stage":{"lib":"C:\\x\\prodsp.dll","bypass":false,

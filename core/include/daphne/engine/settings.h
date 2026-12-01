@@ -147,11 +147,12 @@ struct ChannelSettings {
 // A host's own stage in a shared library (dsp/external.h; MIKU's DSP extensions), after the channel matrix and
 // delays, before the channel limiter. Off when lib is empty.
 struct StageBandSettings {
-    std::string type = "PK";     // PK | LSC | HSC | LP | HP (Q for the shelves too)
+    std::string type = "PK";     // PK | LSC | HSC | LP | HP (Q for the shelves too); bands also NOTCH | BP | TILT | LPN | HPN
+                                 // (LPN / HPN: q is the slope in dB / octave, 6 .. 96)
     double f = 1000.0;
     double q = 0.7071;
     double gain_db = 0.0;
-    std::string ch = "L";        // L | R | M | S (bands only)
+    std::string ch = "L";        // L | R | LR | M | S (bands only; LR: both)
 };
 
 struct StageSettings {

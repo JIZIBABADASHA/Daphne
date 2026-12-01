@@ -204,17 +204,22 @@ void read_stage_bands(Reader& r, const json& o, const char* key, std::vector<Sta
         else r.check_keys(b, bp, {"type", "f", "q", "gain_db"});
         StageBandSettings x;
         r.string(b, "type", bp, x.type);
-        if (x.type != "PK" && x.type != "LSC" && x.type != "HSC" && x.type != "LP" && x.type != "HP") {
-            r.error(bp + ".type", "must be one of \"PK\" \"LSC\" \"HSC\" \"LP\" \"HP\"");
+        // NOTCH, BP, TILT, LPN / HPN (q: the slope in dB / octave): per-channel bands only
+        const bool base = x.type == "PK" || x.type == "LSC" || x.type == "HSC" || x.type == "LP" || x.type == "HP";
+        const bool more = x.type == "NOTCH" || x.type == "BP" || x.type == "TILT" || x.type == "LPN" || x.type == "HPN";
+        if (!base && !(ch && more)) {
+            r.error(bp + ".type", ch ? "must be one of \"PK\" \"LSC\" \"HSC\" \"LP\" \"HP\" \"NOTCH\" \"BP\" \"TILT\" \"LPN\" \"HPN\""
+                                     : "must be one of \"PK\" \"LSC\" \"HSC\" \"LP\" \"HP\"");
             continue;
         }
         r.number(b, "f", bp, x.f, 1.0, 100000.0);
-        r.number(b, "q", bp, x.q, 0.05, 40.0);
+        if (x.type == "LPN" || x.type == "HPN") r.number(b, "q", bp, x.q, 6.0, 96.0);
+        else r.number(b, "q", bp, x.q, 0.05, 40.0);
         r.number(b, "gain_db", bp, x.gain_db, -30.0, 30.0);
         if (ch) {
             r.string(b, "ch", bp, x.ch);
-            if (x.ch != "L" && x.ch != "R" && x.ch != "M" && x.ch != "S") {
-                r.error(bp + ".ch", "must be one of \"L\" \"R\" \"M\" \"S\"");
+            if (x.ch != "L" && x.ch != "R" && x.ch != "LR" && x.ch != "M" && x.ch != "S") {
+                r.error(bp + ".ch", "must be one of \"L\" \"R\" \"LR\" \"M\" \"S\"");
                 continue;
             }
         }

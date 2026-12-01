@@ -176,12 +176,19 @@ static class SettingsMap
         return j.ToJsonString();
     }
 
-    static JsonObject StageBand(string type, double fc, double gain, double q, string ch)
+    /// <summary>slope: a per-channel LP / HP's dB per octave; other than 12 it goes as LPN / HPN with the slope for q.</summary>
+    static JsonObject StageBand(string type, double fc, double gain, double q, string ch, double slope = 12)
     {
+        string t = (type ?? "PK").ToUpperInvariant() switch
+        {
+            "LS" or "LSC" => "LSC", "HS" or "HSC" => "HSC", "LP" or "LPQ" => "LP", "HP" or "HPQ" => "HP",
+            "NOTCH" when ch != null => "NOTCH", "BP" when ch != null => "BP", "TILT" when ch != null => "TILT", _ => "PK",
+        };
+        double qq = Math.Clamp(q <= 0 ? 0.707 : q, 0.05, 40);
+        if (ch != null && t is "LP" or "HP" && slope != 12) { t += "N"; qq = Math.Clamp(Math.Round(slope / 6) * 6, 6, 96); }
         var b = new JsonObject
         {
-            ["type"] = (type ?? "PK").ToUpperInvariant() switch { "LS" or "LSC" => "LSC", "HS" or "HSC" => "HSC", "LP" or "LPQ" => "LP", "HP" or "HPQ" => "HP", _ => "PK" },
-            ["f"] = Math.Clamp(fc, 1, 100000), ["q"] = Math.Clamp(q <= 0 ? 0.707 : q, 0.05, 40), ["gain_db"] = Math.Clamp(gain, -30, 30),
+            ["type"] = t, ["f"] = Math.Clamp(fc, 1, 100000), ["q"] = qq, ["gain_db"] = Math.Clamp(gain, -30, 30),
         };
         if (ch != null) b["ch"] = ch;
         return b;
@@ -197,13 +204,13 @@ static class SettingsMap
         static string Text(JsonNode n, string key) => n?[key] is JsonValue v && v.TryGetValue(out string x) ? x : "";
         bool on = Flag(m, "on", true);
         var bands = new JsonArray();
-        if (on && m?["bands"] is JsonArray list)
+        if (on && Flag(m, "bandsOn", true) && m?["bands"] is JsonArray list)
             foreach (var b in list)
             {
                 string ch = Text(b, "ch").ToUpperInvariant(), type = Text(b, "type").ToUpperInvariant();
                 double gain = Num(b, "gain", 0);
-                if (!Flag(b, "on", true) || ch is not ("L" or "R" or "M" or "S") || (gain == 0 && type is not ("LP" or "HP"))) continue;
-                bands.Add(StageBand(type, Num(b, "fc", 1000), gain, Num(b, "q", 0.707), ch));
+                if (!Flag(b, "on", true) || ch is not ("L" or "R" or "LR" or "M" or "S") || (gain == 0 && type is not ("LP" or "HP" or "NOTCH" or "BP"))) continue;
+                bands.Add(StageBand(type, Num(b, "fc", 1000), gain, Num(b, "q", 0.707), ch, Num(b, "slope", 12)));
             }
         var ir = m?["ir"]; var comp = m?["comp"];
         var cb = new JsonArray();

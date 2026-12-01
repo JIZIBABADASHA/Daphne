@@ -39,8 +39,10 @@ void configure_stage(dsp::External& e, const Settings& s) {
     dsp::ExternalParams p;
     auto band = [](const StageBandSettings& b) {
         dsp::ExternalBand x;
-        x.type = b.type == "LSC" ? 1 : b.type == "HSC" ? 2 : b.type == "LP" ? 3 : b.type == "HP" ? 4 : 0;
-        x.ch = b.ch == "R" ? 1 : b.ch == "M" ? 2 : b.ch == "S" ? 3 : 0;
+        static const char* const kTypes[] = {"PK", "LSC", "HSC", "LP", "HP", "NOTCH", "BP", "TILT", "LPN", "HPN"};
+        x.type = 0;
+        for (int i = 0; i < 10; ++i) if (b.type == kTypes[i]) x.type = i;
+        x.ch = b.ch == "R" ? 1 : b.ch == "M" ? 2 : b.ch == "S" ? 3 : b.ch == "LR" ? 4 : 0;
         x.freq = b.f, x.gain_db = b.gain_db, x.q = b.q;
         return x;
     };

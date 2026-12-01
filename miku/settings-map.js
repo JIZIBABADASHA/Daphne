@@ -91,11 +91,16 @@ const bandType = t => ({ LSC: 'LS', HSC: 'HS', LP: 'LP', LPQ: 'LP', HP: 'HP', HP
 /** MIKU's volume mode on the Mac: there is no DAC hardware volume, "hardware" plays as digital (as MIKU's own core). */
 const volumeModeOf = s => (s.volumeMode === 'fixed' ? 'fixed' : 'digital');
 
-// a band as Daphne's stage takes it (ch: L, R, M or S; none for the linear-phase ones)
+// a band as Daphne's stage takes it (ch: L, R, LR, M or S; none for the linear-phase ones). A steeper LP / HP (slope other
+// than 12 dB / octave) is LPN / HPN with the slope for q.
 function stageBand(b, ch) {
   const t = String(b.type || 'PK').toUpperCase();
-  const type = t === 'LS' || t === 'LSC' ? 'LSC' : t === 'HS' || t === 'HSC' ? 'HSC' : t === 'LP' || t === 'LPQ' ? 'LP' : t === 'HP' || t === 'HPQ' ? 'HP' : 'PK';
-  const x = { type, f: clamp(+b.fc || 1000, 1, 100000), q: clamp(+b.q > 0 ? +b.q : 0.707, 0.05, 40), gain_db: clamp(+b.gain || 0, -30, 30) };
+  let type = t === 'LS' || t === 'LSC' ? 'LSC' : t === 'HS' || t === 'HSC' ? 'HSC' : t === 'LP' || t === 'LPQ' ? 'LP' : t === 'HP' || t === 'HPQ' ? 'HP'
+    : ['NOTCH', 'BP', 'TILT'].includes(t) ? t : 'PK';
+  let q = clamp(+b.q > 0 ? +b.q : 0.707, 0.05, 40);
+  const slope = +b.slope;
+  if (ch && (type === 'LP' || type === 'HP') && slope && slope !== 12) { type += 'N'; q = clamp(Math.round(slope / 6) * 6, 6, 96); }
+  const x = { type, f: clamp(+b.fc || 1000, 1, 100000), q, gain_db: clamp(+b.gain || 0, -30, 30) };
   if (ch) x.ch = ch;
   return x;
 }
@@ -104,7 +109,7 @@ function stageBand(b, ch) {
 function stageOf(st, linear, dsp) {
   const m = st.settings || {}, on = m.on !== false, ir = m.ir || {}, comp = m.comp || {}, cb = Array.isArray(comp.bands) ? comp.bands : [];
   const num = (v, def) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
-  const bands = on ? (m.bands || []).filter(b => b && b.on !== false && ['L', 'R', 'M', 'S'].includes(b.ch) && (num(b.gain, 0) !== 0 || ['LP', 'HP'].includes(b.type)))
+  const bands = on ? (m.bands || []).filter(b => b && b.on !== false && m.bandsOn !== false && ['L', 'R', 'LR', 'M', 'S'].includes(b.ch) && (num(b.gain, 0) !== 0 || ['LP', 'HP', 'NOTCH', 'BP'].includes(b.type)))
     .map(b => stageBand(b, b.ch)) : [];
   return {
     lib: st.lib, bypass: !dsp, bands, linear: on ? linear : [],
