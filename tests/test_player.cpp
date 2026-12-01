@@ -71,6 +71,7 @@ struct Rig {
     std::mutex m;
     std::vector<std::string> events;
     int started = 0, tracks = 0, changed = 0;
+    std::vector<std::string> changed_chain;   // the chain the last change reported
     std::atomic<bool> ended{false};
     std::unique_ptr<Player> player;
     OutputCaps caps;   // what the fake output says it offers
@@ -98,9 +99,10 @@ struct Rig {
             std::lock_guard<std::mutex> l(m);
             tracks++;
         };
-        cb.on_changed = [this](const PlayReport&) {
+        cb.on_changed = [this](const PlayReport& r) {
             std::lock_guard<std::mutex> l(m);
             changed++;
+            changed_chain = r.chain;
         };
         cb.on_event = [this](const std::string& e) {
             std::lock_guard<std::mutex> l(m);
@@ -540,6 +542,36 @@ TEST_CASE("Player: a file's ring is short, so a change applied in place is heard
     const double late = static_cast<double>(at) / 44100 - heard;
     INFO("heard " << late << " s after the change");
     CHECK(late < 0.4);
+}
+
+TEST_CASE("Player: an EQ switched off leaves the reported chain once it has faded out", "[player]") {
+    // switched off in place, the EQ glides to nothing first: the report said "eq" at that moment and has to say again,
+    // once it is gone, that nothing changes the sound (MIKU's DSP mark goes out, bit-perfect comes back)
+    Rig r;
+    use_float_device(*r.dev);
+    r.dev->speed = 1.0;
+    r.sources["sine"] = sine(44100, 1000.0, 3.0);
+    Settings s;
+    s.eq.enabled = true;
+    s.eq.bands = {{EqType::PK, 1000.0, 1.0, -6.0, true}};
+    REQUIRE(r.start("sine", s));
+    sleep_s(0.6);
+    {
+        std::lock_guard<std::mutex> l(r.m);
+        r.changed_chain = {"eq"};
+    }
+    s.eq.enabled = false;
+    r.player->apply(s, OutputChoice{});
+    sleep_s(1.0);
+    std::vector<std::string> last;
+    {
+        std::lock_guard<std::mutex> l(r.m);
+        last = r.changed_chain;
+    }
+    const auto rep = r.finish();
+    INFO("last change reported: " << last.size() << " stages");
+    CHECK(std::find(last.begin(), last.end(), "eq") == last.end());
+    CHECK(std::find(rep.chain.begin(), rep.chain.end(), "eq") == rep.chain.end());
 }
 
 TEST_CASE("Player: a new filter is built in the background and crossfaded in", "[player]") {

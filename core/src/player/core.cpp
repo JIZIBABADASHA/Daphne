@@ -413,6 +413,19 @@ void Player::Impl::loop(Stream& st) {
         return static_cast<int64_t>(ms);
     };
     int64_t slow_seen = slow_read_count();
+    // A stage switched off fades out before it leaves the chain (the EQ, crossfeed and the channel tools glide to
+    // nothing): the chain reported when the change was applied in place still had it, and nothing said so again once
+    // it was gone, so MIKU kept showing DSP on until the next track. The report follows the chain that is heard, looked
+    // at every 32 passes (a few times a second; it compares a handful of names).
+    int stage_pass = 0;
+    auto settle_chain = [this] {
+        if (!cur || chain_busy()) return;
+        auto now = tl.heard_chain(cur.get())->stages();
+        if (now == rep.chain) return;
+        rep.chain = std::move(now);
+        report.bit_perfect(tl.heard_chain(cur.get()));
+        if (cb.on_changed) cb.on_changed(rep);
+    };
     while (!cancel) {
         lap();
         std::optional<std::pair<Settings, OutputChoice>> p;
@@ -459,6 +472,10 @@ void Player::Impl::loop(Stream& st) {
             break;
         }
         if (io.lengthen_on_underrun()) event("ring: an underrun, so the ring fills to its whole capacity from now on (a DSP change is heard later)");
+        if (++stage_pass >= 32) {
+            stage_pass = 0;
+            settle_chain();
+        }
         const int64_t t_upkeep = lap();
         if (t_poll + t_decode + t_push + t_upkeep >= kStallMs) {
             const int rate = rep.device.frame_rate();
