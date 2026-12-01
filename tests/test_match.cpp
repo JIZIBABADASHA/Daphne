@@ -10,11 +10,13 @@
 using namespace daphne::dsp;
 
 namespace {
+
+constexpr double kPi = 3.14159265358979323846;   // M_PI is not standard (MSVC needs _USE_MATH_DEFINES)
 // a block of music-like stereo (a low tone and a high one), at a running phase
 void music(std::vector<double>& v, int frames, long& t) {
     v.resize(2 * static_cast<size_t>(frames));
     for (int i = 0; i < frames; ++i, ++t) {
-        const double x = 0.2 * std::sin(2 * M_PI * 80 * t / 48000.0) + 0.05 * std::sin(2 * M_PI * 3000 * t / 48000.0);
+        const double x = 0.2 * std::sin(2 * kPi * 80 * t / 48000.0) + 0.05 * std::sin(2 * kPi * 3000 * t / 48000.0);
         v[2 * i] = x;
         v[2 * i + 1] = 0.8 * x;
     }
