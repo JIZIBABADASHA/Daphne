@@ -164,6 +164,11 @@ struct StageSettings {
     double comp_lo = 200.0, comp_hi = 3000.0, comp_attack_ms = 10.0, comp_release_ms = 150.0;
     double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
     bool auto_preamp = true;
+    // virtual speakers for headphones: a head (HRTF set, .dahrtf), each speaker's angle, the room (dsp/external.h)
+    bool space = false;
+    std::string hrtf_path;
+    double space_angle = 30.0, space_room = 0.3, space_amount = 0.4, space_head = 1.0;
+    std::string space_timbre = "original";   // original | speakers
 };
 
 // The host's "hold to hear the original": measure follows the loudness of what goes into the processing and of what

@@ -50,6 +50,8 @@ void configure_stage(dsp::External& e, const Settings& s) {
     p.comp = t.comp, p.comp_lo = t.comp_lo, p.comp_hi = t.comp_hi, p.comp_attack_ms = t.comp_attack_ms, p.comp_release_ms = t.comp_release_ms;
     for (int i = 0; i < 3; ++i) p.comp_thr_db[i] = t.comp_thr_db[i], p.comp_ratio[i] = t.comp_ratio[i], p.comp_makeup_db[i] = t.comp_makeup_db[i];
     p.auto_preamp = t.auto_preamp;
+    p.space = t.space, p.hrtf_path = t.hrtf_path, p.space_angle = t.space_angle, p.space_room = t.space_room;
+    p.space_amount = t.space_amount, p.space_head = t.space_head, p.space_speakers = t.space_timbre == "speakers";
     p.bypass = t.bypass;
     // (muted, -100 dB and below: nothing is heard, and the compressor's envelope stays where unmuting finds it)
     p.input_gain = s.volume.mode == VolumeMode::Digital && s.volume.db > -100.0 ? std::pow(10.0, s.volume.db / 20.0) : 1.0;

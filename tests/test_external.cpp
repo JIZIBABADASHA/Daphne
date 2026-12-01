@@ -199,6 +199,21 @@ TEST_CASE("Settings: the stage as MIKU's adapters write it", "[external]") {
     CHECK(s.ir_path == "C:\\ir.wav");
     CHECK(s.comp);
     CHECK(s.comp_ratio[1] == 4);
+    CHECK_FALSE(s.space);
+    // the virtual speakers, and back out as written
+    const auto sp = settings_from_string(R"({"stage":{"lib":"x","space":{"enabled":true,"hrtf":"C:\\h\\sadie-d1.dahrtf","angle":35,"room":0.5,
+        "amount":0.25,"head":1.1,"timbre":"speakers"}}})");
+    REQUIRE(sp.ok());
+    CHECK(sp.settings.stage.space);
+    CHECK(sp.settings.stage.hrtf_path == "C:\\h\\sadie-d1.dahrtf");
+    CHECK(sp.settings.stage.space_angle == 35);
+    CHECK(sp.settings.stage.space_head == 1.1);
+    CHECK(sp.settings.stage.space_timbre == "speakers");
+    const auto again = settings_from_string(settings_to_json(sp.settings).dump());
+    REQUIRE(again.ok());
+    CHECK(again.settings.stage.space_amount == 0.25);
+    CHECK_FALSE(settings_from_string(R"({"stage":{"lib":"x","space":{"timbre":"loud"}}})").ok());
+    CHECK_FALSE(settings_from_string(R"({"stage":{"lib":"x","space":{"angle":90}}})").ok());
     // a bad band is reported, the rest kept
     const auto bad = settings_from_string(R"({"stage":{"lib":"x","bands":[{"type":"XX","f":1000,"q":1,"gain_db":1,"ch":"L"},{"type":"PK","f":1000,"q":1,"gain_db":1,"ch":"Q"}]}})");
     CHECK_FALSE(bad.ok());

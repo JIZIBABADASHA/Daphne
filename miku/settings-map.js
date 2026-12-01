@@ -115,6 +115,14 @@ function stageOf(st, linear, dsp) {
       bands: [0, 1, 2].map(i => { const b = cb[i] || {}; return { thr_db: clamp(num(b.threshold, -24), -60, 0), ratio: clamp(num(b.ratio, 2), 1, 20), makeup_db: clamp(num(b.makeup, 0), -12, 12) }; }),
     },
     auto_preamp: m.autoPreamp !== false,
+    space: (() => {   // the virtual speakers (the module resolves the head's file into space.path)
+      const sp = m.space || {};
+      return {
+        enabled: on && !!sp.on && typeof sp.path === 'string' && sp.path !== '', hrtf: on && sp.on && typeof sp.path === 'string' ? sp.path : '',
+        angle: clamp(num(sp.angle, 30), 10, 60), room: clamp(num(sp.room, 0.3), 0, 1), amount: clamp(num(sp.amount, 0.4), 0, 1),
+        head: clamp(num(sp.size, 1), 0.8, 1.2), timbre: sp.timbre === 'speakers' ? 'speakers' : 'original',
+      };
+    })(),
   };
 }
 

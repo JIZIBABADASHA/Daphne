@@ -224,12 +224,24 @@ void read_stage_bands(Reader& r, const json& o, const char* key, std::vector<Sta
 
 void read_stage(Reader& r, const json& o, StageSettings& s) {
     const std::string p = "stage";
-    r.check_keys(o, p, {"lib", "bypass", "bands", "linear", "ir", "comp", "auto_preamp"});
+    r.check_keys(o, p, {"lib", "bypass", "bands", "linear", "ir", "comp", "auto_preamp", "space"});
     r.string(o, "lib", p, s.lib);
     r.boolean(o, "bypass", p, s.bypass);
     read_stage_bands(r, o, "bands", s.bands, true);
     read_stage_bands(r, o, "linear", s.linear, false);
     r.boolean(o, "auto_preamp", p, s.auto_preamp);
+    if (auto* sp = r.object(o, "space", p)) {
+        const std::string sq = "stage.space";
+        r.check_keys(*sp, sq, {"enabled", "hrtf", "angle", "room", "amount", "head", "timbre"});
+        r.boolean(*sp, "enabled", sq, s.space);
+        r.string(*sp, "hrtf", sq, s.hrtf_path);
+        r.number(*sp, "angle", sq, s.space_angle, 10.0, 60.0);
+        r.number(*sp, "room", sq, s.space_room, 0.0, 1.0);
+        r.number(*sp, "amount", sq, s.space_amount, 0.0, 1.0);
+        r.number(*sp, "head", sq, s.space_head, 0.8, 1.2);
+        r.string(*sp, "timbre", sq, s.space_timbre);
+        if (s.space_timbre != "original" && s.space_timbre != "speakers") r.error(sq + ".timbre", "must be original or speakers");
+    }
     if (auto* ir = r.object(o, "ir", p)) {
         r.check_keys(*ir, "stage.ir", {"path", "gain_db"});
         r.string(*ir, "path", "stage.ir", s.ir_path);
@@ -393,7 +405,10 @@ json stage_json(const StageSettings& p) {
             {"ir", {{"path", p.ir_path}, {"gain_db", p.ir_gain_db}}},
             {"comp",
              {{"enabled", p.comp}, {"lo", p.comp_lo}, {"hi", p.comp_hi}, {"attack_ms", p.comp_attack_ms}, {"release_ms", p.comp_release_ms}, {"bands", cb}}},
-            {"auto_preamp", p.auto_preamp}};
+            {"auto_preamp", p.auto_preamp},
+            {"space",
+             {{"enabled", p.space}, {"hrtf", p.hrtf_path}, {"angle", p.space_angle}, {"room", p.space_room}, {"amount", p.space_amount},
+              {"head", p.space_head}, {"timbre", p.space_timbre}}}};
 }
 }  // namespace
 

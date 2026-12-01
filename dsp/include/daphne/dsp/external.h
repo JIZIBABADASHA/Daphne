@@ -48,6 +48,10 @@ struct ExternalParams {
     double comp_lo = 200.0, comp_hi = 3000.0, comp_attack_ms = 10.0, comp_release_ms = 150.0;
     double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
     bool auto_preamp = true;            // the stage takes its own largest boost off
+    bool space = false;                 // virtual speakers: a head (.dahrtf, UTF-8), each speaker's angle, the room
+    std::string hrtf_path;
+    double space_angle = 30.0, space_room = 0.3, space_amount = 0.4, space_head = 1.0;
+    bool space_speakers = false;        // real loudspeakers' tone (otherwise the centre keeps the original tone)
     bool bypass = false;                // the input at the same delay (the host's DSP off, or hold-to-compare)
     double input_gain = 1.0;            // the volume the chain applies before the stage (its compressor divides it out)
 };

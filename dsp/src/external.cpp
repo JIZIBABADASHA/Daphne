@@ -22,6 +22,17 @@ struct ExternalConfig {
     double comp_lo = 200, comp_hi = 3000, comp_attack_ms = 10, comp_release_ms = 150;
     double comp_thr_db[3] = {-24, -24, -24}, comp_ratio[3] = {2, 2, 2}, comp_makeup_db[3] = {0, 0, 0};
     int auto_preamp = 1;
+    const float* ir_samples = nullptr;   // (Web Audio's fields: unused here)
+    int ir_frames = 0, ir_channels = 0;
+    double ir_rate = 0;
+    const double* kernel_blob = nullptr;
+    int kernel_bytes = 0;
+    double kernel_id = 0;
+    int space = 0, space_timbre = 0;     // the virtual speakers
+    const char* hrtf_path = nullptr;
+    const unsigned char* hrtf_data = nullptr;
+    int hrtf_bytes = 0;
+    double space_angle = 30, space_room = 0.3, space_amount = 0.4, space_head = 1;
 };
 // ExternalBand is the library's band as it is ({ int type, ch; double freq, gain_db, q })
 static_assert(sizeof(ExternalBand) == 32, "prodsp_band is 32 bytes");
@@ -143,6 +154,9 @@ void External::apply(const ExternalParams& prm) {
         c.comp_attack_ms = p->comp_attack_ms, c.comp_release_ms = p->comp_release_ms;
         for (int i = 0; i < 3; ++i) c.comp_thr_db[i] = p->comp_thr_db[i], c.comp_ratio[i] = p->comp_ratio[i], c.comp_makeup_db[i] = p->comp_makeup_db[i];
         c.auto_preamp = p->auto_preamp ? 1 : 0;
+        c.space = p->space && !p->hrtf_path.empty() ? 1 : 0, c.space_timbre = p->space_speakers ? 1 : 0;
+        c.hrtf_path = c.space ? p->hrtf_path.c_str() : nullptr;
+        c.space_angle = p->space_angle, c.space_room = p->space_room, c.space_amount = p->space_amount, c.space_head = p->space_head;
         char err[256] = {0};
         const int r = api_->configure(stage_, &c, err, static_cast<int>(sizeof err));
         api_->bypass(stage_, p->bypass ? 1 : 0);

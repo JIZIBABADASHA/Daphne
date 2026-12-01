@@ -223,6 +223,23 @@ static class SettingsMap
                 ["attack_ms"] = Math.Clamp(Num(comp, "attack", 10), 0.1, 200), ["release_ms"] = Math.Clamp(Num(comp, "release", 150), 5, 2000), ["bands"] = cb,
             },
             ["auto_preamp"] = Flag(m, "autoPreamp", true),
+            ["space"] = Space(m?["space"], on),
+        };
+    }
+
+    /// <summary>The module's virtual speakers as the stage's "space" (the module resolves the head's file into space.path).</summary>
+    static JsonObject Space(JsonNode sp, bool on)
+    {
+        static double Num(JsonNode n, string key, double def) => n?[key] is JsonValue v && v.TryGetValue(out double x) && double.IsFinite(x) ? x : def;
+        static string Text(JsonNode n, string key) => n?[key] is JsonValue v && v.TryGetValue(out string x) ? x : "";
+        bool en = on && sp?["on"] is JsonValue o && o.TryGetValue(out bool b) && b;
+        string path = en ? Text(sp, "path") : "";
+        return new JsonObject
+        {
+            ["enabled"] = en && path.Length > 0, ["hrtf"] = path,
+            ["angle"] = Math.Clamp(Num(sp, "angle", 30), 10, 60), ["room"] = Math.Clamp(Num(sp, "room", 0.3), 0, 1),
+            ["amount"] = Math.Clamp(Num(sp, "amount", 0.4), 0, 1), ["head"] = Math.Clamp(Num(sp, "size", 1), 0.8, 1.2),
+            ["timbre"] = Text(sp, "timbre") == "speakers" ? "speakers" : "original",
         };
     }
 
