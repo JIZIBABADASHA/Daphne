@@ -86,6 +86,9 @@ module.exports = {
       dsdModes: true,          // DoP in exclusive mode, else DSD → PCM
       maxDsd: true,            // DAC 最高 DSD
       dsdPcmRate: false,       // DSD → PCM at the rate the core picks
+      // MIKU's DSP panel: what plays here (EQ and preamp, loudness, crossfeed, the channel tools, the limiter, a module's
+      // DSP stage); the panel marks the rest as not playing with this core
+      dsp: ['eq', 'preamp', 'loud', 'cf', 'ch', 'lim', 'stage'],
     },
     createEngine(s) {
       settings = s;

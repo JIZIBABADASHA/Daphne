@@ -23,6 +23,9 @@ public sealed class DaphneExtension : IMikuExtension, IAudioCoreProvider
     {
         AsioDsd = true,          // native DSD or DoP on ASIO
         DsdPcmRate = false,      // DSD → PCM at 176.4 / 192 kHz (or the shared mixer's rate), picked by the core
+        // MIKU's DSP panel: what plays here (EQ and preamp, loudness, crossfeed, the channel tools, the limiter, a
+        // module's DSP stage); the panel marks the rest as not playing with this core
+        Dsp = new[] { "eq", "preamp", "loud", "cf", "ch", "lim", "stage" },
         UpsamplingTitle = "Daphne 升頻",
         UpsamplingText = new()
         {
