@@ -204,3 +204,25 @@ TEST_CASE("Settings: the stage as MIKU's adapters write it", "[external]") {
     CHECK_FALSE(bad.ok());
     CHECK(bad.settings.stage.bands.empty());
 }
+
+TEST_CASE("Chain: the stage's delay is pushed out at the end of the stream", "[external][chain]") {
+    // pcm_stream.cpp: at the end the player feeds content_delay() frames of zeros, so the last input sample leaves
+    Settings s;
+    s.stage.lib = DAPHNE_TEST_STAGE;
+    s.stage.linear = {{"PK", 1000.0, 1.0, 3.0, "L"}};   // the stand-in's delay: 128
+    DspChain c;
+    std::string e;
+    AudioInfo a;
+    a.rate = 48000, a.channels = 2, a.bits = 0, a.codec = "test";
+    DeviceFormat d;
+    d.rate = 48000, d.channels = 2, d.type = SampleType::Float64, d.container_bits = 64, d.valid_bits = 64;
+    REQUIRE(c.build(s, a, d, 256, &e));
+    REQUIRE(c.content_delay() == 128);
+    std::vector<double> x(2 * 256, 0.0), y(2 * 256, 0.0);
+    x[2 * 255] = x[2 * 255 + 1] = 0.5;   // the stream's last sample
+    REQUIRE(c.process(x.data(), 256, y.data()) == 256);
+    CHECK(peak(y) == 0.0);               // still inside the stage
+    std::vector<double> z(2 * size_t(c.content_delay()), 0.0), t(z.size(), 0.0);
+    REQUIRE(c.process(z.data(), c.content_delay(), t.data()) == c.content_delay());
+    CHECK(std::abs(t[t.size() - 2] - 0.5) < 1e-12);   // the tail's last frame is the stream's last sample
+}
